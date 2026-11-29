@@ -12,7 +12,8 @@ public class ExampleWord
         int sourceId,
         int? jlptLevel = null,
         string? sourceRef = null,
-        int sortOrder = 0)
+        int sortOrder = 0,
+        string? sentenceJa = null)
     {
         if (string.IsNullOrWhiteSpace(word)) throw new ArgumentException("Word is required.", nameof(word));
         if (string.IsNullOrWhiteSpace(reading)) throw new ArgumentException("Reading is required.", nameof(reading));
@@ -27,6 +28,7 @@ public class ExampleWord
         JlptLevel = jlptLevel;
         SourceRef = sourceRef;
         SortOrder = sortOrder;
+        SentenceJa = string.IsNullOrWhiteSpace(sentenceJa) ? null : sentenceJa.Trim();
     }
 
     public int Id { get; private set; }
@@ -34,6 +36,7 @@ public class ExampleWord
     public string Word { get; private set; } = null!;
     public string Reading { get; private set; } = null!;
     public string MeaningVi { get; private set; } = null!;
+    public string? SentenceJa { get; private set; }
     public int? JlptLevel { get; private set; }
     public int SourceId { get; private set; }
     public string? SourceRef { get; private set; }

@@ -11,9 +11,9 @@ namespace Renmei.Infrastructure.Tests.Seeding;
 
 public sealed class AdminSeederTests
 {
-    private sealed class FakeClock(DateTimeOffset now) : IClock
+    private sealed class FakeTimeProvider(DateTimeOffset now) : TimeProvider
     {
-        public DateTimeOffset UtcNow => now;
+        public override DateTimeOffset GetUtcNow() => now;
     }
 
     private sealed class ListLogger<T> : ILogger<T>
@@ -43,7 +43,7 @@ public sealed class AdminSeederTests
 
         var hasher = new IdentityPasswordHasher();
         var logger = new ListLogger<AdminSeeder>();
-        var clock = new FakeClock(new DateTimeOffset(2026, 11, 30, 0, 0, 0, TimeSpan.Zero));
+        var clock = new FakeTimeProvider(new DateTimeOffset(2026, 11, 30, 0, 0, 0, TimeSpan.Zero));
         var opts = Options.Create(new AdminSeedOptions
         {
             Email = email,
@@ -152,15 +152,18 @@ public sealed class AdminSeederTests
     }
 
     [Fact]
-    public async Task EnsureCreated_seeds_three_roles_with_fixed_ids()
+    public async Task EnsureCreated_seeds_three_roles_and_six_content_sources()
     {
         var (_, db, _, _) = Arrange(seedRoles: true);
 
         var roles = await db.Roles.OrderBy(r => r.Id).ToListAsync();
+        var sources = await db.ContentSources.OrderBy(s => s.Id).ToListAsync();
 
         Assert.Equal(3, roles.Count);
         Assert.Equal((RoleIds.User, RoleNames.User), (roles[0].Id, roles[0].Name));
         Assert.Equal((RoleIds.Editor, RoleNames.Editor), (roles[1].Id, roles[1].Name));
         Assert.Equal((RoleIds.Admin, RoleNames.Admin), (roles[2].Id, roles[2].Name));
+        Assert.Equal(6, sources.Count);
+        Assert.Contains(sources, s => s.Name == "Hình minh họa tự biên soạn");
     }
 }

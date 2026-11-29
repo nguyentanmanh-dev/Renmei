@@ -1,3 +1,8 @@
+-- =============================================================================
+-- RENMEI DATABASE SCHEMA (SQL Server 2022+)
+-- Đồng bộ với EF Core Migrations & CR-003..CR-006 (Single Source of Truth)
+-- =============================================================================
+
 IF NOT EXISTS (SELECT * FROM sys.databases WHERE name = 'RenmeiDb')
 BEGIN
     CREATE DATABASE [RenmeiDb];
@@ -7,390 +12,472 @@ USE [RenmeiDb];
 GO
 
 -- XÓA BẢNG THEO THỨ TỰ PHỤ THUỘC KHÓA NGOẠI (CON TRƯỚC, CHA SAU)
-DROP TABLE IF EXISTS [audit_logs];
-DROP TABLE IF EXISTS [feedbacks];
-DROP TABLE IF EXISTS [daily_metrics];
-DROP TABLE IF EXISTS [chat_messages];
-DROP TABLE IF EXISTS [chat_sessions];
-DROP TABLE IF EXISTS [chat_scenarios];
-DROP TABLE IF EXISTS [placement_attempt_answers];
-DROP TABLE IF EXISTS [placement_attempts];
-DROP TABLE IF EXISTS [placement_options];
-DROP TABLE IF EXISTS [placement_questions];
-DROP TABLE IF EXISTS [daily_queues];
-DROP TABLE IF EXISTS [review_logs];
-DROP TABLE IF EXISTS [user_kanji_progress];
-DROP TABLE IF EXISTS [kanji_revisions];
-DROP TABLE IF EXISTS [kanji_media];
-DROP TABLE IF EXISTS [kanji];
-DROP TABLE IF EXISTS [content_sources];
-DROP TABLE IF EXISTS [user_streaks];
-DROP TABLE IF EXISTS [refresh_tokens];
-DROP TABLE IF EXISTS [user_roles];
-DROP TABLE IF EXISTS [roles];
-DROP TABLE IF EXISTS [users];
+DROP TABLE IF EXISTS [DailyMetrics];
+DROP TABLE IF EXISTS [Feedbacks];
+DROP TABLE IF EXISTS [ChatMessages];
+DROP TABLE IF EXISTS [ChatSessions];
+DROP TABLE IF EXISTS [ChatScenarios];
+DROP TABLE IF EXISTS [PlacementAttemptAnswers];
+DROP TABLE IF EXISTS [PlacementAttempts];
+DROP TABLE IF EXISTS [PlacementOptions];
+DROP TABLE IF EXISTS [PlacementQuestions];
+DROP TABLE IF EXISTS [DailyQueues];
+DROP TABLE IF EXISTS [ReviewLogs];
+DROP TABLE IF EXISTS [UserKanjiProgress];
+DROP TABLE IF EXISTS [KanjiRevisions];
+DROP TABLE IF EXISTS [ExampleWords];
+DROP TABLE IF EXISTS [KanjiMeanings];
+DROP TABLE IF EXISTS [KanjiReadings];
+DROP TABLE IF EXISTS [Kanji];
+DROP TABLE IF EXISTS [ImportBatches];
+DROP TABLE IF EXISTS [ContentSources];
+DROP TABLE IF EXISTS [AuditLogs];
+DROP TABLE IF EXISTS [UserStreaks];
+DROP TABLE IF EXISTS [UserTokens];
+DROP TABLE IF EXISTS [RefreshTokens];
+DROP TABLE IF EXISTS [UserRoles];
+DROP TABLE IF EXISTS [Roles];
+DROP TABLE IF EXISTS [Users];
 GO
 
--- ADR-003, ADR-004, learner.yaml
-CREATE TABLE [users] (
-  [id] uniqueidentifier PRIMARY KEY DEFAULT NEWID(),
-  [email] nvarchar(255) NOT NULL,
-  [email_confirmed] bit NOT NULL DEFAULT 0,
-  [password_hash] nvarchar(255) NOT NULL,
-  [full_name] nvarchar(255),
-  [current_level] nvarchar(10) NOT NULL DEFAULT 'N5',
-  [daily_new_card_goal] int NOT NULL DEFAULT 10,
-  [time_zone] nvarchar(100) NOT NULL DEFAULT 'Asia/Ho_Chi_Minh',
-  [preferred_study_time] time NULL,
-  [status] nvarchar(50) NOT NULL DEFAULT 'Active',
-  [created_at] datetime2 NOT NULL DEFAULT SYSUTCDATETIME(),
-  [updated_at] datetime2 NULL,
-  [deleted_at] datetime2 NULL,
-  [row_version] rowversion NOT NULL,
-  CONSTRAINT [CK_users_current_level] CHECK ([current_level] IN ('N5', 'N4', 'N3', 'N2', 'N1')),
-  CONSTRAINT [CK_users_daily_new_card_goal] CHECK ([daily_new_card_goal] BETWEEN 1 AND 100)
+-- =============================================================================
+-- PHẦN 1: CÁC BẢNG R1 ĐÃ HIỆN THỰC TRONG EF CORE (Renmei.Domain / Migrations)
+-- =============================================================================
+
+CREATE TABLE [Users] (
+    [Id] uniqueidentifier NOT NULL PRIMARY KEY,
+    [Email] nvarchar(256) NOT NULL,
+    [PasswordHash] nvarchar(512) NOT NULL,
+    [DisplayName] nvarchar(100) NULL,
+    [CurrentLevel] int NULL,
+    [DailyNewCardGoal] int NOT NULL DEFAULT 10,
+    [TimeZone] nvarchar(64) NOT NULL DEFAULT 'UTC',
+    [PreferredStudyTime] varchar(5) NULL,
+    [Status] nvarchar(20) NOT NULL DEFAULT 'Active',
+    [EmailConfirmed] bit NOT NULL DEFAULT 0,
+    [CreatedAt] datetime2 NOT NULL DEFAULT SYSUTCDATETIME(),
+    [LastLoginAt] datetime2 NULL,
+    [DeletedAt] datetime2 NULL,
+    CONSTRAINT [CK_Users_CurrentLevel] CHECK ([CurrentLevel] IS NULL OR [CurrentLevel] BETWEEN 1 AND 5),
+    CONSTRAINT [CK_Users_DailyNewCardGoal] CHECK ([DailyNewCardGoal] BETWEEN 1 AND 100)
 );
 GO
 
-CREATE UNIQUE INDEX [UX_users_email_active]
-ON [users]([email])
-WHERE [deleted_at] IS NULL;
+CREATE UNIQUE INDEX [IX_Users_Email]
+ON [Users]([Email])
+WHERE [DeletedAt] IS NULL;
 GO
 
-CREATE TABLE [roles] (
-  [id] int PRIMARY KEY IDENTITY(1, 1),
-  [name] nvarchar(50) NOT NULL UNIQUE
+CREATE TABLE [Roles] (
+    [Id] int IDENTITY(1, 1) NOT NULL PRIMARY KEY,
+    [Name] nvarchar(30) NOT NULL
 );
 GO
 
-CREATE TABLE [user_roles] (
-  [user_id] uniqueidentifier NOT NULL,
-  [role_id] int NOT NULL,
-  PRIMARY KEY ([user_id], [role_id]),
-  FOREIGN KEY ([user_id]) REFERENCES [users]([id]) ON DELETE CASCADE,
-  FOREIGN KEY ([role_id]) REFERENCES [roles]([id]) ON DELETE CASCADE
+CREATE UNIQUE INDEX [IX_Roles_Name] ON [Roles]([Name]);
+GO
+
+SET IDENTITY_INSERT [Roles] ON;
+INSERT INTO [Roles] ([Id], [Name]) VALUES (1, N'User'), (2, N'Editor'), (3, N'Admin');
+SET IDENTITY_INSERT [Roles] OFF;
+GO
+
+CREATE TABLE [UserRoles] (
+    [UserId] uniqueidentifier NOT NULL,
+    [RoleId] int NOT NULL,
+    CONSTRAINT [PK_UserRoles] PRIMARY KEY ([UserId], [RoleId]),
+    CONSTRAINT [FK_UserRoles_Users_UserId] FOREIGN KEY ([UserId]) REFERENCES [Users]([Id]) ON DELETE CASCADE,
+    CONSTRAINT [FK_UserRoles_Roles_RoleId] FOREIGN KEY ([RoleId]) REFERENCES [Roles]([Id]) ON DELETE NO ACTION
 );
 GO
 
-CREATE TABLE [refresh_tokens] (
-  [id] uniqueidentifier PRIMARY KEY DEFAULT NEWID(),
-  [user_id] uniqueidentifier NOT NULL,
-  [token_hash] nvarchar(128) NOT NULL,
-  [token_family_id] uniqueidentifier NOT NULL DEFAULT NEWID(),
-  [replaced_by_token_hash] nvarchar(128) NULL,
-  [expires_at] datetime2 NOT NULL,
-  [revoked_at] datetime2 NULL,
-  [revoked_reason] nvarchar(100) NULL,
-  [created_by_ip] nvarchar(50) NULL,
-  [revoked_by_ip] nvarchar(50) NULL,
-  [device_info] nvarchar(255) NULL,
-  [created_at] datetime2 NOT NULL DEFAULT SYSUTCDATETIME(),
-  FOREIGN KEY ([user_id]) REFERENCES [users]([id]) ON DELETE CASCADE
+CREATE INDEX [IX_UserRoles_RoleId] ON [UserRoles]([RoleId]);
+GO
+
+CREATE TABLE [RefreshTokens] (
+    [Id] uniqueidentifier NOT NULL PRIMARY KEY,
+    [UserId] uniqueidentifier NOT NULL,
+    [TokenHash] nvarchar(128) NOT NULL,
+    [TokenFamilyId] uniqueidentifier NOT NULL,
+    [ReplacedByTokenHash] nvarchar(128) NULL,
+    [ExpiresAt] datetime2 NOT NULL,
+    [RevokedAt] datetime2 NULL,
+    [RevokedReason] nvarchar(100) NULL,
+    [CreatedByIp] nvarchar(50) NULL,
+    [RevokedByIp] nvarchar(50) NULL,
+    [DeviceInfo] nvarchar(255) NULL,
+    [CreatedAt] datetime2 NOT NULL DEFAULT SYSUTCDATETIME(),
+    CONSTRAINT [FK_RefreshTokens_Users_UserId] FOREIGN KEY ([UserId]) REFERENCES [Users]([Id]) ON DELETE CASCADE
 );
 GO
 
-CREATE UNIQUE INDEX [UX_refresh_tokens_token_hash_active]
-ON [refresh_tokens]([token_hash])
-WHERE [revoked_at] IS NULL;
+CREATE UNIQUE INDEX [IX_RefreshTokens_TokenHash] ON [RefreshTokens]([TokenHash]);
+CREATE INDEX [IX_RefreshTokens_TokenFamilyId] ON [RefreshTokens]([TokenFamilyId]);
+CREATE INDEX [IX_RefreshTokens_UserId] ON [RefreshTokens]([UserId]);
 GO
 
-CREATE INDEX [IX_refresh_tokens_family_id]
-ON [refresh_tokens]([token_family_id]);
-GO
-
-CREATE TABLE [user_streaks] (
-  [user_id] uniqueidentifier PRIMARY KEY,
-  [current_streak] int NOT NULL DEFAULT 0,
-  [longest_streak] int NOT NULL DEFAULT 0,
-  [freeze_item_count] int NOT NULL DEFAULT 0,
-  [last_learned_date] date NULL,
-  [updated_at] datetime2 NULL,
-  [row_version] rowversion NOT NULL,
-  FOREIGN KEY ([user_id]) REFERENCES [users]([id]) ON DELETE CASCADE
+CREATE TABLE [UserTokens] (
+    [Id] uniqueidentifier NOT NULL PRIMARY KEY,
+    [UserId] uniqueidentifier NOT NULL,
+    [Purpose] nvarchar(20) NOT NULL,
+    [TokenHash] nvarchar(128) NOT NULL,
+    [ExpiresAt] datetime2 NOT NULL,
+    [UsedAt] datetime2 NULL,
+    CONSTRAINT [FK_UserTokens_Users_UserId] FOREIGN KEY ([UserId]) REFERENCES [Users]([Id]) ON DELETE CASCADE
 );
 GO
 
--- ADR-003, ADR-006
-CREATE TABLE [content_sources] (
-  [id] int PRIMARY KEY IDENTITY(1, 1),
-  [name] nvarchar(200) NOT NULL UNIQUE,
-  [usage] nvarchar(200) NOT NULL,
-  [license] nvarchar(100) NOT NULL,
-  [license_url] nvarchar(500) NULL,
-  [attribution_text] nvarchar(max) NOT NULL,
-  [url] nvarchar(500) NULL,
-  [license_checked_at] date NULL,
-  [created_at] datetime2 NOT NULL DEFAULT SYSUTCDATETIME()
+CREATE UNIQUE INDEX [IX_UserTokens_TokenHash] ON [UserTokens]([TokenHash]);
+CREATE INDEX [IX_UserTokens_UserId] ON [UserTokens]([UserId]);
+GO
+
+CREATE TABLE [UserStreaks] (
+    [UserId] uniqueidentifier NOT NULL PRIMARY KEY,
+    [CurrentStreak] int NOT NULL DEFAULT 0,
+    [LongestStreak] int NOT NULL DEFAULT 0,
+    [LastStudyDate] date NULL,
+    [StreakFreezeCount] int NOT NULL DEFAULT 0,
+    [LastFreezeGrantMonth] date NULL,
+    CONSTRAINT [FK_UserStreaks_Users_UserId] FOREIGN KEY ([UserId]) REFERENCES [Users]([Id]) ON DELETE CASCADE,
+    CONSTRAINT [CK_UserStreaks_Current] CHECK ([CurrentStreak] >= 0),
+    CONSTRAINT [CK_UserStreaks_Longest] CHECK ([LongestStreak] >= [CurrentStreak]),
+    CONSTRAINT [CK_UserStreaks_Freeze] CHECK ([StreakFreezeCount] >= 0)
 );
 GO
 
-CREATE TABLE [kanji] (
-  [id] int PRIMARY KEY IDENTITY(1, 1),
-  [character] nvarchar(10) NOT NULL,
-  [han_viet] nvarchar(100) NOT NULL,
-  [jlpt_level] tinyint NOT NULL CHECK ([jlpt_level] BETWEEN 1 AND 5),
-  [stroke_count] int NULL,
-  [radical] nvarchar(50) NULL,
-  [radical_number] int NULL,
-  [grade] int NULL,
-  [freq] int NULL,
-  [meanings_json] nvarchar(max) NULL,
-  [onyomi_json] nvarchar(max) NULL,
-  [kunyomi_json] nvarchar(max) NULL,
-  [examples_json] nvarchar(max) NULL,
-  [mnemonic_story] nvarchar(max) NULL,
-  [source_id] int NULL,
-  [source_ref] nvarchar(200) NULL,
-  [status] nvarchar(50) NOT NULL DEFAULT 'Draft',
-  [created_by] uniqueidentifier NULL,
-  [created_at] datetime2 NOT NULL DEFAULT SYSUTCDATETIME(),
-  [updated_at] datetime2 NULL,
-  [deleted_at] datetime2 NULL,
-  [row_version] rowversion NOT NULL,
-  FOREIGN KEY ([source_id]) REFERENCES [content_sources]([id]) ON DELETE SET NULL,
-  FOREIGN KEY ([created_by]) REFERENCES [users]([id]),
-  CONSTRAINT [CK_kanji_status] CHECK ([status] IN ('Draft', 'InReview', 'Published', 'Archived'))
+CREATE TABLE [ContentSources] (
+    [Id] int IDENTITY(1, 1) NOT NULL PRIMARY KEY,
+    [Name] nvarchar(200) NOT NULL,
+    [Usage] nvarchar(200) NOT NULL DEFAULT 'general',
+    [License] nvarchar(100) NOT NULL,
+    [LicenseUrl] nvarchar(500) NULL,
+    [AttributionText] nvarchar(max) NULL,
+    [Url] nvarchar(500) NULL,
+    [LicenseCheckedAt] datetime2 NULL,
+    [CreatedAt] datetime2 NOT NULL DEFAULT SYSUTCDATETIME()
 );
 GO
 
-CREATE UNIQUE INDEX [UX_kanji_character_active]
-ON [kanji]([character])
-WHERE [deleted_at] IS NULL;
+CREATE UNIQUE INDEX [IX_ContentSources_Name] ON [ContentSources]([Name]);
 GO
 
-CREATE TABLE [kanji_media] (
-  [id] uniqueidentifier PRIMARY KEY DEFAULT NEWID(),
-  [kanji_id] int NOT NULL UNIQUE,
-  [mnemonic_image_url] nvarchar(500) NULL,
-  [stroke_order_animation_url] nvarchar(500) NULL,
-  [audio_url] nvarchar(500) NULL,
-  [updated_at] datetime2 NULL,
-  FOREIGN KEY ([kanji_id]) REFERENCES [kanji]([id]) ON DELETE CASCADE
+CREATE TABLE [ImportBatches] (
+    [Id] uniqueidentifier NOT NULL PRIMARY KEY,
+    [SourceId] int NOT NULL,
+    [RunBy] uniqueidentifier NULL,
+    [Status] nvarchar(20) NOT NULL,
+    [TotalRows] int NOT NULL,
+    [InsertedCount] int NOT NULL,
+    [UpdatedCount] int NOT NULL,
+    [SkippedCount] int NOT NULL,
+    [ErrorCount] int NOT NULL,
+    [ReportJson] nvarchar(max) NULL,
+    [StartedAt] datetime2 NOT NULL,
+    [FinishedAt] datetime2 NULL,
+    CONSTRAINT [FK_ImportBatches_ContentSources_SourceId] FOREIGN KEY ([SourceId]) REFERENCES [ContentSources]([Id]) ON DELETE NO ACTION,
+    CONSTRAINT [FK_ImportBatches_Users_RunBy] FOREIGN KEY ([RunBy]) REFERENCES [Users]([Id]) ON DELETE NO ACTION
 );
 GO
 
-CREATE TABLE [kanji_examples] (
-  [id] int PRIMARY KEY IDENTITY(1, 1),
-  [kanji_id] int NOT NULL,
-  [sentence_ja] nvarchar(500) NOT NULL,
-  [translation] nvarchar(500) NOT NULL,
-  [source_id] int NULL,
-  [tatoeba_sentence_id] int NULL,
-  [tatoeba_owner] nvarchar(100) NULL,
-  [tatoeba_license] nvarchar(50) NULL,
-  [created_at] datetime2 NOT NULL DEFAULT SYSUTCDATETIME(),
-  FOREIGN KEY ([kanji_id]) REFERENCES [kanji]([id]) ON DELETE CASCADE,
-  FOREIGN KEY ([source_id]) REFERENCES [content_sources]([id]) ON DELETE SET NULL,
-  CONSTRAINT [CK_kanji_examples_tatoeba_license] CHECK (
-    [tatoeba_license] IS NULL OR [tatoeba_license] IN ('CC BY 2.0 FR', 'CC0')
-  )
+CREATE TABLE [Kanji] (
+    [Id] int IDENTITY(1, 1) NOT NULL PRIMARY KEY,
+    [Character] nvarchar(4) COLLATE Latin1_General_100_BIN2 NOT NULL,
+    [JlptLevel] int NOT NULL,
+    [StrokeCount] int NULL,
+    [Radical] nvarchar(4) NULL,
+    [MnemonicVi] nvarchar(500) NULL,
+    [MnemonicImageUrl] nvarchar(500) NULL,
+    [StrokeOrderAnimationUrl] nvarchar(500) NULL,
+    [AudioUrl] nvarchar(500) NULL,
+    [Status] nvarchar(20) NOT NULL DEFAULT 'Draft',
+    [Version] int NOT NULL DEFAULT 1,
+    [SourceId] int NOT NULL,
+    [SourceRef] nvarchar(100) NULL,
+    [ImportBatchId] uniqueidentifier NULL,
+    [CreatedBy] uniqueidentifier NULL,
+    [UpdatedBy] uniqueidentifier NULL,
+    [ReviewedBy] uniqueidentifier NULL,
+    [CreatedAt] datetime2 NOT NULL DEFAULT SYSUTCDATETIME(),
+    [UpdatedAt] datetime2 NULL,
+    [ReviewedAt] datetime2 NULL,
+    [PublishedAt] datetime2 NULL,
+    [RowVersion] rowversion NOT NULL,
+    CONSTRAINT [CK_Kanji_JlptLevel] CHECK ([JlptLevel] BETWEEN 1 AND 5),
+    CONSTRAINT [CK_Kanji_Status] CHECK ([Status] IN ('Draft', 'InReview', 'Published', 'Archived')),
+    CONSTRAINT [CK_Kanji_Version] CHECK ([Version] >= 1),
+    CONSTRAINT [FK_Kanji_ContentSources_SourceId] FOREIGN KEY ([SourceId]) REFERENCES [ContentSources]([Id]) ON DELETE NO ACTION,
+    CONSTRAINT [FK_Kanji_ImportBatches_ImportBatchId] FOREIGN KEY ([ImportBatchId]) REFERENCES [ImportBatches]([Id]) ON DELETE NO ACTION,
+    CONSTRAINT [FK_Kanji_Users_CreatedBy] FOREIGN KEY ([CreatedBy]) REFERENCES [Users]([Id]) ON DELETE NO ACTION,
+    CONSTRAINT [FK_Kanji_Users_UpdatedBy] FOREIGN KEY ([UpdatedBy]) REFERENCES [Users]([Id]) ON DELETE NO ACTION,
+    CONSTRAINT [FK_Kanji_Users_ReviewedBy] FOREIGN KEY ([ReviewedBy]) REFERENCES [Users]([Id]) ON DELETE NO ACTION
 );
 GO
 
-CREATE TABLE [kanji_revisions] (
-  [id] uniqueidentifier PRIMARY KEY DEFAULT NEWID(),
-  [kanji_id] int NOT NULL,
-  [version] int NOT NULL,
-  [content_json] nvarchar(max) NOT NULL,
-  [created_by] uniqueidentifier NULL,
-  [created_at] datetime2 NOT NULL DEFAULT SYSUTCDATETIME(),
-  FOREIGN KEY ([kanji_id]) REFERENCES [kanji]([id]) ON DELETE CASCADE,
-  FOREIGN KEY ([created_by]) REFERENCES [users]([id])
+CREATE UNIQUE INDEX [IX_Kanji_Character] ON [Kanji]([Character]);
+CREATE INDEX [IX_Kanji_JlptLevel_Status] ON [Kanji]([JlptLevel], [Status]);
+GO
+
+CREATE TABLE [KanjiReadings] (
+    [Id] int IDENTITY(1, 1) NOT NULL PRIMARY KEY,
+    [KanjiId] int NOT NULL,
+    [Type] nvarchar(20) NOT NULL,
+    [Reading] nvarchar(50) NOT NULL,
+    [Romaji] nvarchar(50) NULL,
+    [IsPrimary] bit NOT NULL,
+    [SortOrder] int NOT NULL,
+    CONSTRAINT [FK_KanjiReadings_Kanji_KanjiId] FOREIGN KEY ([KanjiId]) REFERENCES [Kanji]([Id]) ON DELETE CASCADE
 );
 GO
 
--- ADR-007, learner
-CREATE TABLE [user_kanji_progress] (
-  [id] uniqueidentifier PRIMARY KEY DEFAULT NEWID(),
-  [user_id] uniqueidentifier NOT NULL,
-  [kanji_id] int NOT NULL,
-  [state] nvarchar(20) NOT NULL DEFAULT 'New',
-  [ease_factor] float NOT NULL DEFAULT 2.5,
-  [interval] int NOT NULL DEFAULT 0,
-  [repetitions] int NOT NULL DEFAULT 0,
-  [lapses] int NOT NULL DEFAULT 0,
-  [due_date] date NOT NULL,
-  [last_reviewed_at] datetime2 NULL,
-  [created_at] datetime2 NOT NULL DEFAULT SYSUTCDATETIME(),
-  [updated_at] datetime2 NULL,
-  [row_version] rowversion NOT NULL,
-  FOREIGN KEY ([user_id]) REFERENCES [users]([id]) ON DELETE CASCADE,
-  FOREIGN KEY ([kanji_id]) REFERENCES [kanji]([id]) ON DELETE CASCADE,
-  CONSTRAINT [CK_user_kanji_progress_state] CHECK ([state] IN ('New', 'Learning', 'Review', 'Relearning', 'Mastered'))
+CREATE INDEX [IX_KanjiReadings_KanjiId_Type] ON [KanjiReadings]([KanjiId], [Type]);
+GO
+
+CREATE TABLE [KanjiMeanings] (
+    [Id] int IDENTITY(1, 1) NOT NULL PRIMARY KEY,
+    [KanjiId] int NOT NULL,
+    [Language] nvarchar(10) NOT NULL DEFAULT 'vi',
+    [Type] nvarchar(20) NOT NULL,
+    [Text] nvarchar(300) NOT NULL,
+    [IsPrimary] bit NOT NULL,
+    [SortOrder] int NOT NULL,
+    CONSTRAINT [FK_KanjiMeanings_Kanji_KanjiId] FOREIGN KEY ([KanjiId]) REFERENCES [Kanji]([Id]) ON DELETE CASCADE
 );
 GO
 
-CREATE UNIQUE INDEX [UX_user_kanji_progress_user_kanji]
-ON [user_kanji_progress]([user_id], [kanji_id]);
+CREATE INDEX [IX_KanjiMeanings_KanjiId_Type] ON [KanjiMeanings]([KanjiId], [Type]);
 GO
 
-CREATE TABLE [review_logs] (
-  [id] uniqueidentifier PRIMARY KEY DEFAULT NEWID(),
-  [user_id] uniqueidentifier NOT NULL,
-  [kanji_id] int NOT NULL,
-  [client_event_id] uniqueidentifier NOT NULL,
-  [rating] int NOT NULL,
-  [time_taken_ms] int NULL,
-  [interval_before] int NULL,
-  [interval_after] int NULL,
-  [ease_factor_before] float NULL,
-  [ease_factor_after] float NULL,
-  [reviewed_at] datetime2 NOT NULL DEFAULT SYSUTCDATETIME(),
-  FOREIGN KEY ([user_id]) REFERENCES [users]([id]),
-  FOREIGN KEY ([kanji_id]) REFERENCES [kanji]([id]),
-  CONSTRAINT [CK_review_logs_rating] CHECK ([rating] BETWEEN 0 AND 5),
-  CONSTRAINT [CK_review_logs_time_taken_ms] CHECK ([time_taken_ms] IS NULL OR [time_taken_ms] >= 0)
+CREATE TABLE [ExampleWords] (
+    [Id] int IDENTITY(1, 1) NOT NULL PRIMARY KEY,
+    [KanjiId] int NOT NULL,
+    [Word] nvarchar(100) NOT NULL,
+    [Reading] nvarchar(100) NOT NULL,
+    [MeaningVi] nvarchar(300) NOT NULL,
+    [SentenceJa] nvarchar(500) NULL,
+    [JlptLevel] int NULL,
+    [SourceId] int NOT NULL,
+    [SourceRef] nvarchar(100) NULL,
+    [SortOrder] int NOT NULL,
+    CONSTRAINT [CK_ExampleWords_JlptLevel] CHECK ([JlptLevel] IS NULL OR [JlptLevel] BETWEEN 1 AND 5),
+    CONSTRAINT [FK_ExampleWords_Kanji_KanjiId] FOREIGN KEY ([KanjiId]) REFERENCES [Kanji]([Id]) ON DELETE CASCADE,
+    CONSTRAINT [FK_ExampleWords_ContentSources_SourceId] FOREIGN KEY ([SourceId]) REFERENCES [ContentSources]([Id]) ON DELETE NO ACTION
 );
 GO
 
-CREATE UNIQUE INDEX [UX_review_logs_user_client_event]
-ON [review_logs]([user_id], [client_event_id])
-WHERE [client_event_id] IS NOT NULL;
+CREATE INDEX [IX_ExampleWords_KanjiId] ON [ExampleWords]([KanjiId]);
 GO
 
-CREATE TABLE [daily_queues] (
-  [id] uniqueidentifier PRIMARY KEY DEFAULT NEWID(),
-  [user_id] uniqueidentifier NOT NULL,
-  [date] date NOT NULL,
-  [new_cards_count] int NOT NULL DEFAULT 0,
-  [review_cards_count] int NOT NULL DEFAULT 0,
-  [completed_count] int NOT NULL DEFAULT 0,
-  FOREIGN KEY ([user_id]) REFERENCES [users]([id]) ON DELETE CASCADE
+CREATE TABLE [KanjiRevisions] (
+    [Id] uniqueidentifier NOT NULL PRIMARY KEY,
+    [KanjiId] int NOT NULL,
+    [Version] int NOT NULL,
+    [ContentJson] nvarchar(max) NOT NULL,
+    [CreatedBy] uniqueidentifier NULL,
+    [CreatedAt] datetime2 NOT NULL DEFAULT SYSUTCDATETIME(),
+    CONSTRAINT [CK_KanjiRevisions_Version] CHECK ([Version] >= 1),
+    CONSTRAINT [FK_KanjiRevisions_Kanji_KanjiId] FOREIGN KEY ([KanjiId]) REFERENCES [Kanji]([Id]) ON DELETE CASCADE,
+    CONSTRAINT [FK_KanjiRevisions_Users_CreatedBy] FOREIGN KEY ([CreatedBy]) REFERENCES [Users]([Id]) ON DELETE NO ACTION
 );
 GO
 
-CREATE UNIQUE INDEX [UX_daily_queues_user_date]
-ON [daily_queues]([user_id], [date]);
+CREATE UNIQUE INDEX [IX_KanjiRevisions_KanjiId_Version] ON [KanjiRevisions]([KanjiId], [Version]);
 GO
 
--- PLACEMENT TEST, ROLEPLAY CHAT
-CREATE TABLE [placement_questions] (
-  [id] int PRIMARY KEY IDENTITY(1, 1),
-  [kanji_id] int NULL,
-  [content] nvarchar(max) NOT NULL,
-  [jlpt_level] tinyint NOT NULL CHECK ([jlpt_level] BETWEEN 1 AND 5),
-  [is_active] bit NOT NULL DEFAULT 1,
-  FOREIGN KEY ([kanji_id]) REFERENCES [kanji]([id]) ON DELETE SET NULL
+CREATE TABLE [UserKanjiProgress] (
+    [UserId] uniqueidentifier NOT NULL,
+    [KanjiId] int NOT NULL,
+    [EaseFactor] float NOT NULL DEFAULT 2.5,
+    [IntervalDays] int NOT NULL DEFAULT 0,
+    [Repetitions] int NOT NULL DEFAULT 0,
+    [LapseCount] int NOT NULL DEFAULT 0,
+    [DueDate] date NULL,
+    [State] nvarchar(20) NOT NULL DEFAULT 'New',
+    [IsLeech] bit NOT NULL DEFAULT 0,
+    CONSTRAINT [PK_UserKanjiProgress] PRIMARY KEY ([UserId], [KanjiId]),
+    CONSTRAINT [CK_UserKanjiProgress_EaseFactor] CHECK ([EaseFactor] >= 1.3),
+    CONSTRAINT [CK_UserKanjiProgress_IntervalDays] CHECK ([IntervalDays] >= 0),
+    CONSTRAINT [CK_UserKanjiProgress_Repetitions] CHECK ([Repetitions] >= 0),
+    CONSTRAINT [CK_UserKanjiProgress_LapseCount] CHECK ([LapseCount] >= 0),
+    CONSTRAINT [FK_UserKanjiProgress_Users_UserId] FOREIGN KEY ([UserId]) REFERENCES [Users]([Id]) ON DELETE CASCADE,
+    CONSTRAINT [FK_UserKanjiProgress_Kanji_KanjiId] FOREIGN KEY ([KanjiId]) REFERENCES [Kanji]([Id]) ON DELETE NO ACTION
 );
 GO
 
-CREATE TABLE [placement_options] (
-  [id] int PRIMARY KEY IDENTITY(1, 1),
-  [question_id] int NOT NULL,
-  [option_text] nvarchar(max) NOT NULL,
-  [is_correct] bit NOT NULL DEFAULT 0,
-  FOREIGN KEY ([question_id]) REFERENCES [placement_questions]([id]) ON DELETE CASCADE
+CREATE INDEX [IX_UserKanjiProgress_UserId_DueDate] ON [UserKanjiProgress]([UserId], [DueDate]);
+GO
+
+CREATE TABLE [ReviewLogs] (
+    [Id] bigint IDENTITY(1, 1) NOT NULL PRIMARY KEY,
+    [UserId] uniqueidentifier NOT NULL,
+    [KanjiId] int NOT NULL,
+    [ClientEventId] uniqueidentifier NOT NULL,
+    [Rating] int NOT NULL,
+    [PrevEase] float NOT NULL,
+    [NewEase] float NOT NULL,
+    [PrevInterval] int NOT NULL,
+    [NewInterval] int NOT NULL,
+    [TimeTakenMs] int NULL,
+    [ReviewedAt] datetime2 NOT NULL DEFAULT SYSUTCDATETIME(),
+    CONSTRAINT [CK_ReviewLogs_Rating] CHECK ([Rating] BETWEEN 0 AND 5),
+    CONSTRAINT [CK_ReviewLogs_TimeTakenMs] CHECK ([TimeTakenMs] IS NULL OR [TimeTakenMs] >= 0),
+    CONSTRAINT [FK_ReviewLogs_Users_UserId] FOREIGN KEY ([UserId]) REFERENCES [Users]([Id]) ON DELETE NO ACTION,
+    CONSTRAINT [FK_ReviewLogs_Kanji_KanjiId] FOREIGN KEY ([KanjiId]) REFERENCES [Kanji]([Id]) ON DELETE NO ACTION
 );
 GO
 
-CREATE TABLE [placement_attempts] (
-  [id] uniqueidentifier PRIMARY KEY DEFAULT NEWID(),
-  [user_id] uniqueidentifier NOT NULL,
-  [status] nvarchar(20) NOT NULL DEFAULT 'InProgress',
-  [total_questions] int NOT NULL DEFAULT 0,
-  [correct_count] int NOT NULL DEFAULT 0,
-  [score_percentage] float NULL,
-  [recommended_level] nvarchar(10) NULL,
-  [started_at] datetime2 NOT NULL DEFAULT SYSUTCDATETIME(),
-  [completed_at] datetime2 NULL,
-  FOREIGN KEY ([user_id]) REFERENCES [users]([id]) ON DELETE CASCADE,
-  CONSTRAINT [CK_placement_attempts_status] CHECK ([status] IN ('InProgress', 'Completed', 'Abandoned'))
+CREATE UNIQUE INDEX [IX_ReviewLogs_ClientEventId] ON [ReviewLogs]([ClientEventId]);
+CREATE INDEX [IX_ReviewLogs_UserId_ReviewedAt] ON [ReviewLogs]([UserId], [ReviewedAt]);
+GO
+
+CREATE TABLE [AuditLogs] (
+    [Id] bigint IDENTITY(1, 1) NOT NULL PRIMARY KEY,
+    [ActorUserId] uniqueidentifier NULL,
+    [Action] nvarchar(100) NOT NULL,
+    [EntityType] nvarchar(100) NOT NULL,
+    [EntityId] nvarchar(64) NOT NULL,
+    [DetailsJson] nvarchar(max) NULL,
+    [IpAddress] nvarchar(45) NULL,
+    [CreatedAt] datetime2 NOT NULL DEFAULT SYSUTCDATETIME(),
+    CONSTRAINT [FK_AuditLogs_Users_ActorUserId] FOREIGN KEY ([ActorUserId]) REFERENCES [Users]([Id]) ON DELETE NO ACTION
 );
 GO
 
-CREATE TABLE [placement_attempt_answers] (
-  [id] uniqueidentifier PRIMARY KEY DEFAULT NEWID(),
-  [attempt_id] uniqueidentifier NOT NULL,
-  [question_id] int NOT NULL,
-  [selected_option_id] int NULL,
-  [is_correct] bit NOT NULL DEFAULT 0,
-  [answered_at] datetime2 NOT NULL DEFAULT SYSUTCDATETIME(),
-  FOREIGN KEY ([attempt_id]) REFERENCES [placement_attempts]([id]) ON DELETE CASCADE,
-  FOREIGN KEY ([question_id]) REFERENCES [placement_questions]([id]),
-  FOREIGN KEY ([selected_option_id]) REFERENCES [placement_options]([id])
+CREATE INDEX [IX_AuditLogs_CreatedAt] ON [AuditLogs]([CreatedAt]);
+CREATE INDEX [IX_AuditLogs_EntityType_EntityId] ON [AuditLogs]([EntityType], [EntityId]);
+GO
+
+-- =============================================================================
+-- PHẦN 2: CÁC BẢNG R1 DỰ KIẾN CÀI ĐẶT Ở CÁC TUẦN TIẾP THEO (FR-002, 004, 007, 012, 014, 015)
+-- =============================================================================
+
+CREATE TABLE [DailyQueues] (
+    [Id] uniqueidentifier NOT NULL PRIMARY KEY DEFAULT NEWID(),
+    [UserId] uniqueidentifier NOT NULL,
+    [Date] date NOT NULL,
+    [NewCardsCount] int NOT NULL DEFAULT 0,
+    [ReviewCardsCount] int NOT NULL DEFAULT 0,
+    [CompletedCount] int NOT NULL DEFAULT 0,
+    CONSTRAINT [FK_DailyQueues_Users_UserId] FOREIGN KEY ([UserId]) REFERENCES [Users]([Id]) ON DELETE CASCADE
 );
 GO
 
-CREATE TABLE [chat_scenarios] (
-  [id] int PRIMARY KEY IDENTITY(1, 1),
-  [title] nvarchar(255) NOT NULL,
-  [jlpt_level] tinyint NOT NULL DEFAULT 5 CHECK ([jlpt_level] BETWEEN 1 AND 5),
-  [roleplay_context] nvarchar(max) NOT NULL,
-  [suggested_kanji_ids_json] nvarchar(max) NULL,
-  [is_active] bit NOT NULL DEFAULT 1
+CREATE UNIQUE INDEX [IX_DailyQueues_UserId_Date] ON [DailyQueues]([UserId], [Date]);
+GO
+
+CREATE TABLE [PlacementQuestions] (
+    [Id] int IDENTITY(1, 1) NOT NULL PRIMARY KEY,
+    [KanjiId] int NULL,
+    [Content] nvarchar(max) NOT NULL,
+    [JlptLevel] int NOT NULL CHECK ([JlptLevel] BETWEEN 1 AND 5),
+    [IsActive] bit NOT NULL DEFAULT 1,
+    CONSTRAINT [FK_PlacementQuestions_Kanji_KanjiId] FOREIGN KEY ([KanjiId]) REFERENCES [Kanji]([Id]) ON DELETE SET NULL
 );
 GO
 
-CREATE TABLE [chat_sessions] (
-  [id] uniqueidentifier PRIMARY KEY DEFAULT NEWID(),
-  [user_id] uniqueidentifier NOT NULL,
-  [scenario_id] int NOT NULL,
-  [status] nvarchar(20) NOT NULL DEFAULT 'Active',
-  [target_kanji_ids_json] nvarchar(max) NULL,
-  [used_kanji_ids_json] nvarchar(max) NULL,
-  [feedback_summary_json] nvarchar(max) NULL,
-  [started_at] datetime2 NOT NULL DEFAULT SYSUTCDATETIME(),
-  [ended_at] datetime2 NULL,
-  FOREIGN KEY ([user_id]) REFERENCES [users]([id]) ON DELETE CASCADE,
-  FOREIGN KEY ([scenario_id]) REFERENCES [chat_scenarios]([id]),
-  CONSTRAINT [CK_chat_sessions_status] CHECK ([status] IN ('Active', 'Completed', 'Abandoned'))
+CREATE TABLE [PlacementOptions] (
+    [Id] int IDENTITY(1, 1) NOT NULL PRIMARY KEY,
+    [QuestionId] int NOT NULL,
+    [OptionText] nvarchar(max) NOT NULL,
+    [IsCorrect] bit NOT NULL DEFAULT 0,
+    CONSTRAINT [FK_PlacementOptions_PlacementQuestions_QuestionId] FOREIGN KEY ([QuestionId]) REFERENCES [PlacementQuestions]([Id]) ON DELETE CASCADE
 );
 GO
 
-CREATE TABLE [chat_messages] (
-  [id] uniqueidentifier PRIMARY KEY DEFAULT NEWID(),
-  [session_id] uniqueidentifier NOT NULL,
-  [sender_role] nvarchar(20) NOT NULL,
-  [content] nvarchar(max) NOT NULL,
-  [furigana_content] nvarchar(max) NULL,
-  [detected_kanji_json] nvarchar(max) NULL,
-  [grammar_correction_json] nvarchar(max) NULL,
-  [token_count] int NULL,
-  [created_at] datetime2 NOT NULL DEFAULT SYSUTCDATETIME(),
-  FOREIGN KEY ([session_id]) REFERENCES [chat_sessions]([id]) ON DELETE CASCADE,
-  CONSTRAINT [CK_chat_messages_sender_role] CHECK ([sender_role] IN ('User', 'Assistant', 'System'))
+CREATE TABLE [PlacementAttempts] (
+    [Id] uniqueidentifier NOT NULL PRIMARY KEY DEFAULT NEWID(),
+    [UserId] uniqueidentifier NOT NULL,
+    [Status] nvarchar(20) NOT NULL DEFAULT 'InProgress',
+    [TotalQuestions] int NOT NULL DEFAULT 0,
+    [CorrectCount] int NOT NULL DEFAULT 0,
+    [ScorePercentage] float NULL,
+    [SuggestedLevel] int NULL,
+    [StartedAt] datetime2 NOT NULL DEFAULT SYSUTCDATETIME(),
+    [CompletedAt] datetime2 NULL,
+    CONSTRAINT [FK_PlacementAttempts_Users_UserId] FOREIGN KEY ([UserId]) REFERENCES [Users]([Id]) ON DELETE CASCADE,
+    CONSTRAINT [CK_PlacementAttempts_Status] CHECK ([Status] IN ('InProgress', 'Completed', 'Abandoned')),
+    CONSTRAINT [CK_PlacementAttempts_SuggestedLevel] CHECK ([SuggestedLevel] IS NULL OR [SuggestedLevel] BETWEEN 1 AND 5)
 );
 GO
 
---ADMIN SYSTEM, ANALYTICS
-CREATE TABLE [audit_logs] (
-  [id] uniqueidentifier PRIMARY KEY DEFAULT NEWID(),
-  [actor_user_id] uniqueidentifier NULL,
-  [action] nvarchar(100) NOT NULL,
-  [entity_type] nvarchar(100) NOT NULL,
-  [entity_id] nvarchar(100) NOT NULL,
-  [details_json] nvarchar(max) NULL,
-  [ip_address] nvarchar(50) NULL,
-  [created_at] datetime2 NOT NULL DEFAULT SYSUTCDATETIME(),
-  FOREIGN KEY ([actor_user_id]) REFERENCES [users]([id])
+CREATE TABLE [PlacementAttemptAnswers] (
+    [Id] uniqueidentifier NOT NULL PRIMARY KEY DEFAULT NEWID(),
+    [AttemptId] uniqueidentifier NOT NULL,
+    [QuestionId] int NOT NULL,
+    [SelectedOptionId] int NULL,
+    [IsCorrect] bit NOT NULL DEFAULT 0,
+    [AnsweredAt] datetime2 NOT NULL DEFAULT SYSUTCDATETIME(),
+    CONSTRAINT [FK_PlacementAttemptAnswers_PlacementAttempts_AttemptId] FOREIGN KEY ([AttemptId]) REFERENCES [PlacementAttempts]([Id]) ON DELETE CASCADE,
+    CONSTRAINT [FK_PlacementAttemptAnswers_PlacementQuestions_QuestionId] FOREIGN KEY ([QuestionId]) REFERENCES [PlacementQuestions]([Id]),
+    CONSTRAINT [FK_PlacementAttemptAnswers_PlacementOptions_SelectedOptionId] FOREIGN KEY ([SelectedOptionId]) REFERENCES [PlacementOptions]([Id])
 );
 GO
 
-CREATE TABLE [feedbacks] (
-  [id] uniqueidentifier PRIMARY KEY DEFAULT NEWID(),
-  [user_id] uniqueidentifier NOT NULL,
-  [kanji_id] int NULL,
-  [type] nvarchar(50) NOT NULL,
-  [description] nvarchar(max) NOT NULL,
-  [status] nvarchar(50) NOT NULL DEFAULT 'Open',
-  [admin_note] nvarchar(max) NULL,
-  [resolved_by] uniqueidentifier NULL,
-  [created_at] datetime2 NOT NULL DEFAULT SYSUTCDATETIME(),
-  [updated_at] datetime2 NULL,
-  FOREIGN KEY ([user_id]) REFERENCES [users]([id]),
-  FOREIGN KEY ([kanji_id]) REFERENCES [kanji]([id]),
-  FOREIGN KEY ([resolved_by]) REFERENCES [users]([id])
+CREATE TABLE [ChatScenarios] (
+    [Id] int IDENTITY(1, 1) NOT NULL PRIMARY KEY,
+    [Title] nvarchar(255) NOT NULL,
+    [JlptLevel] int NOT NULL DEFAULT 5 CHECK ([JlptLevel] BETWEEN 1 AND 5),
+    [RoleplayContext] nvarchar(max) NOT NULL,
+    [SuggestedKanjiIdsJson] nvarchar(max) NULL,
+    [IsActive] bit NOT NULL DEFAULT 1
 );
 GO
 
-CREATE TABLE [daily_metrics] (
-  [date] date PRIMARY KEY,
-  [dau] int NOT NULL DEFAULT 0,
-  [wau] int NOT NULL DEFAULT 0,
-  [mau] int NOT NULL DEFAULT 0,
-  [total_reviews] int NOT NULL DEFAULT 0,
-  [d1_retention] float NULL,
-  [d7_retention] float NULL,
-  [d30_retention] float NULL
+CREATE TABLE [ChatSessions] (
+    [Id] uniqueidentifier NOT NULL PRIMARY KEY DEFAULT NEWID(),
+    [UserId] uniqueidentifier NOT NULL,
+    [ScenarioId] int NOT NULL,
+    [Status] nvarchar(20) NOT NULL DEFAULT 'Active',
+    [TargetKanjiIdsJson] nvarchar(max) NULL,
+    [UsedKanjiIdsJson] nvarchar(max) NULL,
+    [FeedbackSummaryJson] nvarchar(max) NULL,
+    [StartedAt] datetime2 NOT NULL DEFAULT SYSUTCDATETIME(),
+    [EndedAt] datetime2 NULL,
+    CONSTRAINT [FK_ChatSessions_Users_UserId] FOREIGN KEY ([UserId]) REFERENCES [Users]([Id]) ON DELETE CASCADE,
+    CONSTRAINT [FK_ChatSessions_ChatScenarios_ScenarioId] FOREIGN KEY ([ScenarioId]) REFERENCES [ChatScenarios]([Id]),
+    CONSTRAINT [CK_ChatSessions_Status] CHECK ([Status] IN ('Active', 'Completed', 'Abandoned'))
+);
+GO
+
+CREATE TABLE [ChatMessages] (
+    [Id] uniqueidentifier NOT NULL PRIMARY KEY DEFAULT NEWID(),
+    [SessionId] uniqueidentifier NOT NULL,
+    [SenderRole] nvarchar(20) NOT NULL,
+    [Content] nvarchar(max) NOT NULL,
+    [FuriganaContent] nvarchar(max) NULL,
+    [DetectedKanjiJson] nvarchar(max) NULL,
+    [GrammarCorrectionJson] nvarchar(max) NULL,
+    [TokenCount] int NULL,
+    [CreatedAt] datetime2 NOT NULL DEFAULT SYSUTCDATETIME(),
+    CONSTRAINT [FK_ChatMessages_ChatSessions_SessionId] FOREIGN KEY ([SessionId]) REFERENCES [ChatSessions]([Id]) ON DELETE CASCADE,
+    CONSTRAINT [CK_ChatMessages_SenderRole] CHECK ([SenderRole] IN ('User', 'Assistant', 'System'))
+);
+GO
+
+CREATE TABLE [Feedbacks] (
+    [Id] uniqueidentifier NOT NULL PRIMARY KEY DEFAULT NEWID(),
+    [UserId] uniqueidentifier NOT NULL,
+    [KanjiId] int NULL,
+    [Type] nvarchar(50) NOT NULL,
+    [Description] nvarchar(max) NOT NULL,
+    [Status] nvarchar(50) NOT NULL DEFAULT 'Open',
+    [AdminNote] nvarchar(max) NULL,
+    [ResolvedBy] uniqueidentifier NULL,
+    [CreatedAt] datetime2 NOT NULL DEFAULT SYSUTCDATETIME(),
+    [UpdatedAt] datetime2 NULL,
+    CONSTRAINT [FK_Feedbacks_Users_UserId] FOREIGN KEY ([UserId]) REFERENCES [Users]([Id]),
+    CONSTRAINT [FK_Feedbacks_Kanji_KanjiId] FOREIGN KEY ([KanjiId]) REFERENCES [Kanji]([Id]),
+    CONSTRAINT [FK_Feedbacks_Users_ResolvedBy] FOREIGN KEY ([ResolvedBy]) REFERENCES [Users]([Id])
+);
+GO
+
+CREATE TABLE [DailyMetrics] (
+    [Date] date NOT NULL PRIMARY KEY,
+    [Dau] int NOT NULL DEFAULT 0,
+    [Wau] int NOT NULL DEFAULT 0,
+    [Mau] int NOT NULL DEFAULT 0,
+    [TotalReviews] int NOT NULL DEFAULT 0,
+    [D1Retention] float NULL,
+    [D7Retention] float NULL,
+    [D30Retention] float NULL
 );
 GO

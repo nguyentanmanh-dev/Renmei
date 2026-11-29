@@ -3,15 +3,31 @@ using Importer.Models;
 
 namespace Importer.Reporting;
 
-public class ReportWriter
+public static class ReportWriter
 {
+    private static readonly JsonSerializerOptions IndentedJson = new()
+    {
+        WriteIndented = true
+    };
+
     public static async Task SaveReportAsync(ImportReportSummary summary, string outputFilePath)
     {
-        var options = new JsonSerializerOptions { WriteIndented = true };
-        var json = JsonSerializer.Serialize(summary, options);
+        ArgumentNullException.ThrowIfNull(summary);
 
-        Directory.CreateDirectory(Path.GetDirectoryName(outputFilePath)!);
+        var json = JsonSerializer.Serialize(summary, IndentedJson);
+        var dir = Path.GetDirectoryName(outputFilePath);
+        if (!string.IsNullOrEmpty(dir))
+        {
+            Directory.CreateDirectory(dir);
+        }
+
         await File.WriteAllTextAsync(outputFilePath, json);
+        PrintSummary(summary, outputFilePath);
+    }
+
+    public static void PrintSummary(ImportReportSummary summary, string? outputFilePath = null)
+    {
+        ArgumentNullException.ThrowIfNull(summary);
 
         Console.WriteLine($"IMPORT REPORT SUMMARY [{summary.ExecutedAt:yyyy-MM-dd HH:mm:ss}]");
         Console.WriteLine($"Total Rows Processed : {summary.TotalRows}");
@@ -23,6 +39,10 @@ public class ReportWriter
         {
             Console.WriteLine($"  - {status,-10}: {count}");
         }
-        Console.WriteLine($"\nReport File: {outputFilePath}");
+
+        if (!string.IsNullOrWhiteSpace(outputFilePath))
+        {
+            Console.WriteLine($"\nReport File: {outputFilePath}");
+        }
     }
 }

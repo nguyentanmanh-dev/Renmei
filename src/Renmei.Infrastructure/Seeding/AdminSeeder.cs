@@ -9,7 +9,7 @@ namespace Renmei.Infrastructure.Seeding;
 internal sealed class AdminSeeder(
     IApplicationDbContext db,
     Application.Abstractions.IPasswordHasher hasher,
-    IClock clock,
+    TimeProvider clock,
     IOptions<AdminSeedOptions> options,
     ILogger<AdminSeeder> log) : IDataSeeder
 {
@@ -45,7 +45,7 @@ internal sealed class AdminSeeder(
             email,
             hasher.Hash(o.Password),
             string.IsNullOrWhiteSpace(o.DisplayName) ? "Admin" : o.DisplayName.Trim(),
-            clock.UtcNow.UtcDateTime,
+            clock.GetUtcNow().UtcDateTime,
             emailConfirmed: true);
 
         user.AddRole(RoleIds.Admin);

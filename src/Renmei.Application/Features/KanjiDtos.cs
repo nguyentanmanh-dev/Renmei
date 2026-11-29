@@ -1,4 +1,5 @@
 using Renmei.Domain.Enums;
+using Renmei.Domain.Learning;
 
 namespace Renmei.Application.Features.Kanji;
 
@@ -32,8 +33,9 @@ public sealed record KanjiDetailDto(
     string? Radical,
     string? MnemonicVi,
     string? MnemonicImageUrl,
-    string? StrokeOrderGifUrl,
+    string? StrokeOrderAnimationUrl,
     string? AudioUrl,
     IReadOnlyList<ReadingDto> Readings,
     IReadOnlyList<MeaningDto> Meanings,
-    IReadOnlyList<ExampleWordDto> ExampleWords);
+    IReadOnlyList<ExampleWordDto> ExampleWords,
+    KanjiProgressState State = KanjiProgressState.New);

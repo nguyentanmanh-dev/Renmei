@@ -1,7 +1,6 @@
 using Importer.Models;
 using Importer.Sources;
 using Importer.Validation;
-using Xunit;
 
 namespace Importer.Tests;
 
@@ -15,6 +14,18 @@ public class ContentSourceLoaderTests
         "licenseUrl": "", "attributionText": "a", "url": "", "licenseCheckedAt": "" }
     ]
     """;
+
+    private static RawKanjiRecord ValidN5Record(string character = "学", string sourceId = "KANJIDIC2") => new()
+    {
+        Character = character,
+        JlptLevel = 5,
+        HanViet = "học",
+        MeaningsVi = ["học"],
+        Onyomi = ["ガク"],
+        Examples = ["学生 (がくせい) - học sinh"],
+        SourceId = sourceId,
+        SourceRef = $"KANJIDIC2-{character}"
+    };
 
     [Fact]
     public void Parse_Maps_CamelCase_Fields_Correctly()
@@ -54,24 +65,60 @@ public class ContentSourceLoaderTests
     public void Unverified_Source_Loads_But_Records_From_It_Are_Rejected()
     {
         var sources = ContentSourceLoader.Parse(ValidJson);
-        var validator = new KanjiImportValidator(sources, new[] { "学" }, Array.Empty<string>());
+        var validator = new KanjiImportValidator(sources, ["学"], []);
 
-        var record = new RawKanjiRecord
-        {
-            Character = "学",
-            JlptLevel = 5,
-            HanViet = "học",
-            MeaningsVi = new() { "học" },
-            Onyomi = new() { "ガク" },
-            Examples = new() { "学生" },
-            SourceId = "TANOS_JLPT",
-            SourceRef = "TANOS-学"
-        };
-
-        var result = validator.ProcessRecord(record, new HashSet<string>());
+        var record = ValidN5Record(sourceId: "TANOS_JLPT");
+        var result = validator.ProcessRecord(record, []);
 
         Assert.Contains("LICENSE_UNVERIFIED", result.Issues);
         Assert.Equal("Rejected", result.Status);
+    }
+
+    [Fact]
+    public void Unknown_Source_Is_Rejected_With_LicenseMissing()
+    {
+        var sources = ContentSourceLoader.Parse(ValidJson);
+        var validator = new KanjiImportValidator(sources, ["学"], []);
+
+        var record = ValidN5Record(sourceId: "UNKNOWN_SRC");
+        var result = validator.ProcessRecord(record, []);
+
+        Assert.Contains("LICENSE_MISSING", result.Issues);
+        Assert.Equal("Rejected", result.Status);
+    }
+
+    [Fact]
+    public void Duplicate_In_Db_Returns_Skipped_And_Duplicate_In_File_Returns_Rejected()
+    {
+        var sources = ContentSourceLoader.Parse(ValidJson);
+        var validator = new KanjiImportValidator(sources, ["学", "日"], existingDbKanji: ["日"]);
+        var processedInFile = new HashSet<string>(StringComparer.Ordinal);
+
+        var dbDup = validator.ProcessRecord(ValidN5Record("日"), processedInFile);
+        Assert.Contains("DUPLICATE_IN_DB", dbDup.Issues);
+        Assert.Equal("Skipped", dbDup.Status);
+
+        var firstInFile = validator.ProcessRecord(ValidN5Record("学"), processedInFile);
+        var secondInFile = validator.ProcessRecord(ValidN5Record("学"), processedInFile);
+
+        Assert.Equal("Published", firstInFile.Status);
+        Assert.Contains("DUPLICATE_IN_FILE", secondInFile.Issues);
+        Assert.Equal("Rejected", secondInFile.Status);
+    }
+
+    [Fact]
+    public void Assigns_InReview_For_N4_And_Draft_For_N3_Or_Missing_Required_Fields()
+    {
+        var sources = ContentSourceLoader.Parse(ValidJson);
+        var validator = new KanjiImportValidator(sources, ["学"], []);
+
+        var n4 = ValidN5Record("校");
+        n4.JlptLevel = 4;
+        Assert.Equal("InReview", validator.ProcessRecord(n4, []).Status);
+
+        var n3 = ValidN5Record("政");
+        n3.JlptLevel = 3;
+        Assert.Equal("Draft", validator.ProcessRecord(n3, []).Status);
     }
 
     [Fact]
@@ -91,21 +138,10 @@ public class ContentSourceLoaderTests
     public void SourceId_Lookup_Is_Case_Insensitive()
     {
         var sources = ContentSourceLoader.Parse(ValidJson);
-        var validator = new KanjiImportValidator(sources, new[] { "学" }, Array.Empty<string>());
+        var validator = new KanjiImportValidator(sources, ["学"], []);
 
-        var record = new RawKanjiRecord
-        {
-            Character = "学",
-            JlptLevel = 5,
-            HanViet = "học",
-            MeaningsVi = new() { "học" },
-            Onyomi = new() { "ガク" },
-            Examples = new() { "学生" },
-            SourceId = "kanjidic2",
-            SourceRef = "KANJIDIC2-学"
-        };
-
-        var result = validator.ProcessRecord(record, new HashSet<string>());
+        var record = ValidN5Record(sourceId: "kanjidic2");
+        var result = validator.ProcessRecord(record, []);
 
         Assert.DoesNotContain("LICENSE_MISSING", result.Issues);
         Assert.Equal("Published", result.Status);

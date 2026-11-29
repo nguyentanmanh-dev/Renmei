@@ -3,6 +3,7 @@ using Renmei.Application.Features.Kanji;
 using Renmei.Application.Tests.Support;
 using Renmei.Domain.Content;
 using Renmei.Domain.Enums;
+using Renmei.Domain.Learning;
 
 namespace Renmei.Application.Tests.Features.Kanji;
 
@@ -61,7 +62,6 @@ public sealed class KanjiQueryServiceTests
         var db = new TestDb();
         await using (var seed = db.NewContext())
         {
-            // Sinh 45 ký tự giả từ dải CJK Unified Ideographs cố định (U+4E00..U+4E2C)
             for (var i = 0; i < 45; i++)
             {
                 var syntheticChar = char.ConvertFromUtf32(0x4E00 + i);
@@ -88,7 +88,6 @@ public sealed class KanjiQueryServiceTests
         Assert.Equal(45, seenIds.Count);
         Assert.Equal(45, seenIds.Distinct().Count());
 
-        // Ca 4: Page vượt quá trang cuối
         await using var overflowCtx = db.NewContext();
         var overflow = await new KanjiQueryService(overflowCtx).ListAsync(
             new ListKanjiRequest { Page = 4, PageSize = 20 },
@@ -214,13 +213,13 @@ public sealed class KanjiQueryServiceTests
                 strokeCount: 8,
                 radical: "子",
                 mnemonicVi: "Đứa trẻ dưới mái nhà",
-                imageUrl: "https://cdn.renmei.vn/img/gaku.png",
-                gifUrl: "https://cdn.renmei.vn/gif/gaku.gif",
-                audioUrl: "https://cdn.renmei.vn/audio/gaku.mp3",
+                imageUrl: "https://cdn.renmei.vn/media/n5/image/5b66.webp",
+                animationUrl: "https://cdn.renmei.vn/media/n5/stroke/5b66.mp4",
+                audioUrl: "https://cdn.renmei.vn/media/n5/audio/5b66-1.mp3",
                 sourceId: 1,
                 by: null);
             pub.ReplaceReadings([new KanjiReading(0, ReadingType.On, "ガク", "gaku")]);
-            pub.ReplaceExampleWords([new ExampleWord(0, "学生", "がくせい", "học sinh", sourceId: 1)]);
+            pub.ReplaceExampleWords([new ExampleWord(0, "学生", "がくせい", "học sinh", sourceId: 1, sentenceJa: "私は学生です。")]);
             pub.SetStatus(KanjiStatus.Published);
 
             var draft = KanjiBuilder.Create("校", status: KanjiStatus.Draft);
@@ -247,12 +246,14 @@ public sealed class KanjiQueryServiceTests
         Assert.Equal(8, detail.StrokeCount);
         Assert.Equal("子", detail.Radical);
         Assert.Equal("Đứa trẻ dưới mái nhà", detail.MnemonicVi);
-        Assert.Equal("https://cdn.renmei.vn/img/gaku.png", detail.MnemonicImageUrl);
-        Assert.Equal("https://cdn.renmei.vn/gif/gaku.gif", detail.StrokeOrderGifUrl);
-        Assert.Equal("https://cdn.renmei.vn/audio/gaku.mp3", detail.AudioUrl);
+        Assert.Equal("https://cdn.renmei.vn/media/n5/image/5b66.webp", detail.MnemonicImageUrl);
+        Assert.Equal("https://cdn.renmei.vn/media/n5/stroke/5b66.mp4", detail.StrokeOrderAnimationUrl);
+        Assert.Equal("https://cdn.renmei.vn/media/n5/audio/5b66-1.mp3", detail.AudioUrl);
+        Assert.Equal(KanjiProgressState.New, detail.State);
         Assert.Single(detail.Readings);
         Assert.Single(detail.Meanings);
         Assert.Single(detail.ExampleWords);
+        Assert.Equal("私は学生です。", detail.ExampleWords[0].SentenceJa);
 
         Assert.Null(draftDetail);
         Assert.Null(archivedDetail);

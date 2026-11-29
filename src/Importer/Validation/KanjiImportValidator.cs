@@ -14,12 +14,15 @@ public class KanjiImportValidator
         IEnumerable<string> existingDbKanji)
     {
         _sources = sources.ToDictionary(s => s.Id, s => s, StringComparer.OrdinalIgnoreCase);
-        _approvedN5Set = new HashSet<string>(approvedN5List);
-        _existingDbKanji = new HashSet<string>(existingDbKanji);
+        _approvedN5Set = new HashSet<string>(approvedN5List, StringComparer.Ordinal);
+        _existingDbKanji = new HashSet<string>(existingDbKanji, StringComparer.Ordinal);
     }
 
     public ProcessedKanjiResult ProcessRecord(RawKanjiRecord record, HashSet<string> processedInFile)
     {
+        ArgumentNullException.ThrowIfNull(record);
+        ArgumentNullException.ThrowIfNull(processedInFile);
+
         var result = new ProcessedKanjiResult
         {
             Character = record.Character,
@@ -40,27 +43,46 @@ public class KanjiImportValidator
             result.Issues.Add("PROVENANCE_MISSING");
         }
 
-        if (processedInFile.Contains(record.Character))
+        if (!string.IsNullOrWhiteSpace(record.Character))
         {
-            result.Issues.Add("DUPLICATE_IN_FILE");
-        }
-        if (_existingDbKanji.Contains(record.Character))
-        {
-            result.Issues.Add("DUPLICATE_IN_DB");
+            if (!processedInFile.Add(record.Character))
+            {
+                result.Issues.Add("DUPLICATE_IN_FILE");
+            }
+
+            if (_existingDbKanji.Contains(record.Character))
+            {
+                result.Issues.Add("DUPLICATE_IN_DB");
+            }
         }
 
         if (string.IsNullOrWhiteSpace(record.Character))
+        {
             result.Issues.Add("REQUIRED_MISSING:character");
-        if (record.Onyomi.Count == 0 && record.Kunyomi.Count == 0)
-            result.Issues.Add("REQUIRED_MISSING:readings");
-        if (record.MeaningsVi.Count == 0)
-            result.Issues.Add("REQUIRED_MISSING:meanings_vi");
-        if (record.Examples.Count == 0)
-            result.Issues.Add("REQUIRED_MISSING:examples");
-        if (string.IsNullOrWhiteSpace(record.HanViet))
-            result.Issues.Add("REQUIRED_MISSING:han_viet");
+        }
 
-        bool hasCriticalError = result.Issues.Any(i => i == "DUPLICATE_IN_FILE" || i == "PROVENANCE_MISSING" || i == "DUPLICATE_IN_DB");
+        if (record.Onyomi.Count == 0 && record.Kunyomi.Count == 0)
+        {
+            result.Issues.Add("REQUIRED_MISSING:readings");
+        }
+
+        if (record.MeaningsVi.Count == 0)
+        {
+            result.Issues.Add("REQUIRED_MISSING:meanings_vi");
+        }
+
+        if (record.Examples.Count == 0)
+        {
+            result.Issues.Add("REQUIRED_MISSING:examples");
+        }
+
+        if (string.IsNullOrWhiteSpace(record.HanViet))
+        {
+            result.Issues.Add("REQUIRED_MISSING:han_viet");
+        }
+
+        var hasCriticalError = result.Issues.Any(i =>
+            i is "LICENSE_MISSING" or "LICENSE_UNVERIFIED" or "PROVENANCE_MISSING" or "DUPLICATE_IN_FILE");
 
         if (hasCriticalError)
         {
@@ -70,20 +92,17 @@ public class KanjiImportValidator
         {
             result.Status = "Skipped";
         }
-        else if (result.Issues.Any(i => i.StartsWith("REQUIRED_MISSING")) || record.JlptLevel is <= 3)
+        else if (result.Issues.Any(i => i.StartsWith("REQUIRED_MISSING", StringComparison.Ordinal)) || record.JlptLevel is <= 3)
         {
             result.Status = "Draft";
         }
+        else if (record.JlptLevel == 5)
+        {
+            result.Status = _approvedN5Set.Contains(record.Character) ? "Published" : "InReview";
+        }
         else
         {
-            if (record.JlptLevel == 5)
-            {
-                result.Status = _approvedN5Set.Contains(record.Character) ? "Published" : "InReview";
-            }
-            else
-            {
-                result.Status = "InReview";
-            }
+            result.Status = "InReview";
         }
 
         return result;

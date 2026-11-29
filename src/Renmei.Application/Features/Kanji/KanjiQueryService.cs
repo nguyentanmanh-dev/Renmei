@@ -2,6 +2,7 @@ using Microsoft.EntityFrameworkCore;
 using Renmei.Application.Abstractions;
 using Renmei.Application.Common;
 using Renmei.Domain.Enums;
+using Renmei.Domain.Learning;
 
 namespace Renmei.Application.Features.Kanji;
 
@@ -11,7 +12,7 @@ internal static class KanjiQueryExtensions
         => q.Where(k => k.Status == KanjiStatus.Published);
 }
 
-public sealed class KanjiQueryService(IApplicationDbContext db) : IKanjiQueryService
+public sealed class KanjiQueryService(IApplicationDbContext db, ICurrentUser? currentUser = null) : IKanjiQueryService
 {
     public async Task<PagedResult<KanjiSummaryDto>> ListAsync(ListKanjiRequest request, CancellationToken ct)
     {
@@ -54,8 +55,11 @@ public sealed class KanjiQueryService(IApplicationDbContext db) : IKanjiQuerySer
         return new PagedResult<KanjiSummaryDto>(items, request.Page, request.PageSize, total);
     }
 
-    public Task<KanjiDetailDto?> GetAsync(int id, CancellationToken ct)
-        => db.Kanji.AsNoTracking().Published()
+    public async Task<KanjiDetailDto?> GetAsync(int id, CancellationToken ct)
+    {
+        var userId = currentUser?.UserId;
+
+        var dto = await db.Kanji.AsNoTracking().Published()
             .Where(k => k.Id == id)
             .Select(k => new KanjiDetailDto(
                 k.Id,
@@ -65,7 +69,7 @@ public sealed class KanjiQueryService(IApplicationDbContext db) : IKanjiQuerySer
                 k.Radical,
                 k.MnemonicVi,
                 k.MnemonicImageUrl,
-                k.StrokeOrderGifUrl,
+                k.StrokeOrderAnimationUrl,
                 k.AudioUrl,
                 k.Readings
                     .OrderBy(x => x.Id)
@@ -74,12 +78,26 @@ public sealed class KanjiQueryService(IApplicationDbContext db) : IKanjiQuerySer
                 k.Meanings
                     .OrderBy(m => m.SortOrder)
                     .ThenBy(m => m.Id)
-                    .Select(m => new MeaningDto("vi", m.Type, m.Text))
+                    .Select(m => new MeaningDto(m.Language, m.Type, m.Text))
                     .ToList(),
                 k.ExampleWords
                     .OrderBy(e => e.SortOrder)
                     .ThenBy(e => e.Id)
-                    .Select(e => new ExampleWordDto(e.Word, e.Reading, e.MeaningVi, null))
-                    .ToList()))
+                    .Select(e => new ExampleWordDto(e.Word, e.Reading, e.MeaningVi, e.SentenceJa))
+                    .ToList(),
+                KanjiProgressState.New))
             .FirstOrDefaultAsync(ct);
+
+        if (dto is null || userId is null)
+        {
+            return dto;
+        }
+
+        var progressState = await db.UserKanjiProgress.AsNoTracking()
+            .Where(p => p.UserId == userId.Value && p.KanjiId == id)
+            .Select(p => (KanjiProgressState?)p.State)
+            .FirstOrDefaultAsync(ct);
+
+        return progressState is { } state ? dto with { State = state } : dto;
+    }
 }

@@ -7,7 +7,7 @@ using Renmei.WebApi.Filters;
 namespace Renmei.WebApi.Controllers;
 
 [ApiController]
-[Route("api/admin/kanji")]
+[Route("api/v1/admin/kanji")]
 [DevelopmentOnly]
 public sealed class AdminKanjiController(IAdminKanjiService service) : ControllerBase
 {
@@ -31,6 +31,15 @@ public sealed class AdminKanjiController(IAdminKanjiService service) : Controlle
 
         Response.Headers.ETag = ETagHelper.ToETag(dto.RowVersion);
         return Ok(dto);
+    }
+
+    [HttpGet("{id:int}/revisions", Name = "adminGetKanjiRevisions")]
+    [ProducesResponseType<IReadOnlyList<KanjiRevisionDto>>(StatusCodes.Status200OK)]
+    [ProducesResponseType(StatusCodes.Status404NotFound)]
+    public async Task<ActionResult<IReadOnlyList<KanjiRevisionDto>>> GetRevisions(int id, CancellationToken ct)
+    {
+        var revisions = await service.ListRevisionsAsync(id, ct);
+        return revisions is null ? NotFound() : Ok(revisions);
     }
 
     [HttpPost(Name = "adminCreateKanji")]
@@ -58,17 +67,60 @@ public sealed class AdminKanjiController(IAdminKanjiService service) : Controlle
     [ProducesResponseType(StatusCodes.Status428PreconditionRequired)]
     public async Task<ActionResult<KanjiAdminDetailDto>> Put(int id, SaveKanjiRequest body, CancellationToken ct)
     {
-        if (!Request.Headers.ContainsKey("If-Match"))
+        if (!TryExtractIfMatch(out var version, out var problem))
         {
-            return Problem(statusCode: 428, type: "precondition-required", title: "If-Match header is required.");
-        }
-
-        if (!ETagHelper.TryParseIfMatch(Request.Headers.IfMatch, out var version))
-        {
-            return Problem(statusCode: 400, type: "invalid-etag", title: "If-Match must be a single strong ETag.");
+            return problem!;
         }
 
         var res = await service.UpdateAsync(id, version, body, ct);
+        if (!res.IsSuccess)
+        {
+            return MapError(res);
+        }
+
+        Response.Headers.ETag = ETagHelper.ToETag(res.Value!.RowVersion);
+        return Ok(res.Value);
+    }
+
+    [HttpPost("{id:int}/submit-review", Name = "adminSubmitReviewKanji")]
+    [ProducesResponseType<KanjiAdminDetailDto>(StatusCodes.Status200OK)]
+    [ProducesResponseType(StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(StatusCodes.Status404NotFound)]
+    [ProducesResponseType(StatusCodes.Status409Conflict)]
+    [ProducesResponseType(StatusCodes.Status412PreconditionFailed)]
+    [ProducesResponseType(StatusCodes.Status428PreconditionRequired)]
+    public async Task<ActionResult<KanjiAdminDetailDto>> SubmitReview(int id, CancellationToken ct)
+    {
+        if (!TryExtractIfMatch(out var version, out var problem))
+        {
+            return problem!;
+        }
+
+        var res = await service.SubmitReviewAsync(id, version, ct);
+        if (!res.IsSuccess)
+        {
+            return MapError(res);
+        }
+
+        Response.Headers.ETag = ETagHelper.ToETag(res.Value!.RowVersion);
+        return Ok(res.Value);
+    }
+
+    [HttpPost("{id:int}/publish", Name = "adminPublishKanji")]
+    [ProducesResponseType<KanjiAdminDetailDto>(StatusCodes.Status200OK)]
+    [ProducesResponseType(StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(StatusCodes.Status404NotFound)]
+    [ProducesResponseType(StatusCodes.Status409Conflict)]
+    [ProducesResponseType(StatusCodes.Status412PreconditionFailed)]
+    [ProducesResponseType(StatusCodes.Status428PreconditionRequired)]
+    public async Task<ActionResult<KanjiAdminDetailDto>> Publish(int id, CancellationToken ct)
+    {
+        if (!TryExtractIfMatch(out var version, out var problem))
+        {
+            return problem!;
+        }
+
+        var res = await service.PublishAsync(id, version, ct);
         if (!res.IsSuccess)
         {
             return MapError(res);
@@ -86,14 +138,9 @@ public sealed class AdminKanjiController(IAdminKanjiService service) : Controlle
     [ProducesResponseType(StatusCodes.Status428PreconditionRequired)]
     public async Task<ActionResult<KanjiAdminDetailDto>> Archive(int id, CancellationToken ct)
     {
-        if (!Request.Headers.ContainsKey("If-Match"))
+        if (!TryExtractIfMatch(out var version, out var problem))
         {
-            return Problem(statusCode: 428, type: "precondition-required", title: "If-Match header is required.");
-        }
-
-        if (!ETagHelper.TryParseIfMatch(Request.Headers.IfMatch, out var version))
-        {
-            return Problem(statusCode: 400, type: "invalid-etag", title: "If-Match must be a single strong ETag.");
+            return problem!;
         }
 
         var res = await service.ArchiveAsync(id, version, ct);
@@ -106,11 +153,33 @@ public sealed class AdminKanjiController(IAdminKanjiService service) : Controlle
         return Ok(res.Value);
     }
 
+    private bool TryExtractIfMatch(out byte[] version, out ActionResult? errorResult)
+    {
+        version = [];
+        errorResult = null;
+
+        if (!Request.Headers.ContainsKey("If-Match"))
+        {
+            errorResult = Problem(statusCode: 428, type: "precondition-required", title: "If-Match header is required.");
+            return false;
+        }
+
+        if (!ETagHelper.TryParseIfMatch(Request.Headers.IfMatch, out version))
+        {
+            errorResult = Problem(statusCode: 400, type: "invalid-etag", title: "If-Match must be a single strong ETag.");
+            return false;
+        }
+
+        return true;
+    }
+
     private ActionResult MapError<T>(KanjiResult<T> res) => res.Error switch
     {
         KanjiError.NotFound => Problem(statusCode: 404, type: "kanji-not-found", title: "Kanji not found.", detail: res.Detail),
         KanjiError.Duplicate => Problem(statusCode: 409, type: "kanji-duplicate", title: "Kanji already exists.", detail: res.Detail),
         KanjiError.NotEditable => Problem(statusCode: 409, type: "kanji-not-editable", title: "Kanji cannot be edited in its current status.", detail: res.Detail),
+        KanjiError.InvalidStatusTransition => Problem(statusCode: 409, type: "kanji-invalid-status-transition", title: "Invalid kanji status transition.", detail: res.Detail),
+        KanjiError.IncompleteContent => Problem(statusCode: 400, type: "kanji-incomplete-content", title: "Kanji is missing required content fields.", detail: res.Detail),
         KanjiError.PreconditionFailed => Problem(statusCode: 412, type: "precondition-failed", title: "ETag version mismatch.", detail: res.Detail),
         KanjiError.SourceMissing => Problem(statusCode: 400, type: "content-source-missing", title: "Default or specified content source is missing.", detail: res.Detail),
         _ => Problem(statusCode: 400, type: "validation-error", title: "Invalid kanji request.", detail: res.Detail)
