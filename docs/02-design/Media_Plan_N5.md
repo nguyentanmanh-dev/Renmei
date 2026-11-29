@@ -2,13 +2,13 @@
 
 - **Ngày lập kế hoạch:** 13-11-2026
 - **Người lập:** Nguyễn Tấn Mạnh
-- **Phạm vi:** 80 chữ Kanji N5 đã duyệt trong `data/curated/n5-approved.txt`
-- **Tài liệu tham chiếu:** `SRS.md`, `ADR-006-media-sources-and-formats.md`, `data/content-sources.json`
+- **Phạm vi:** 80 chữ Kanji N5 đã duyệt trong `data/curated/N5_Approved.txt`
+- **Tài liệu tham chiếu:** `docs/01-requirements/srs.md`, `docs/02-design/adr/ADR-006-media-sources-and-formats.md`, `data/Content_Sources.json`
 
 
 ## 1. Kết quả kiểm tra độ phủ nguồn
 
-Đối chiếu danh sách **80 chữ Kanji N5** trong `data/curated/n5-approved.txt` với kho dữ liệu **Kanji alive**:
+Đối chiếu danh sách **80 chữ Kanji N5** trong `data/curated/N5_Approved.txt` với kho dữ liệu **Kanji alive**:
 
 | Hạng mục kiểm tra | Kết quả | Chi tiết |
 | :--- | :--- | :--- |
@@ -52,3 +52,4 @@ media/
     │   ├── 4e00-1.opus/.mp3
     │   └── 5b66-1.opus/.mp3
     └── manifest_N5.csv
+```

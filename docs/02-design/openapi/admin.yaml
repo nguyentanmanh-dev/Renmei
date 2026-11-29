@@ -1,36 +1,35 @@
 openapi: 3.0.3
 info:
   title: Renmei Admin System API Specification
-  description: Tài liệu thiết kế RESTful API chuẩn OpenAPI 3.0 cho Phân hệ Quản trị viên (Admin Portal).
-  version: 1.0.0
+  description: >-
+    Tài liệu thiết kế RESTful API chuẩn OpenAPI 3.0.3 cho Phân hệ Quản trị viên (Admin Portal),
+    đã đồng bộ với CR-003..CR-006 (Optimistic Concurrency qua ETag/If-Match, KanjiRevisions, AuditLogs).
+  version: 1.1.0
 servers:
   - url: https://api.renmei.app/api/v1/admin
     description: Production Admin Server
   - url: http://localhost:5000/api/v1/admin
     description: Local Development Admin Server
 
+security:
+  - BearerAuth: []
+
 paths:
-# FR-010: Quản lý Nội dung Kanji và lịch sử phiên bản
+  # FR-010: Quản lý Nội dung Kanji và lịch sử phiên bản
   /kanji:
     get:
-      summary: Lấy danh sách Kanji
+      operationId: adminListKanji
+      summary: Lấy danh sách Kanji (tất cả trạng thái)
       tags:
         - Admin Kanji Management
-      security:
-        - BearerAuth: []
+      x-requirements:
+        - FR-010
       parameters:
-        - name: page
+        - $ref: '#/components/parameters/PageParam'
+        - $ref: '#/components/parameters/PageSizeParam'
+        - name: level
           in: query
-          schema:
-            type: integer
-            default: 1
-        - name: pageSize
-          in: query
-          schema:
-            type: integer
-            default: 20
-        - name: jlptLevel
-          in: query
+          required: false
           schema:
             type: integer
             minimum: 1
@@ -38,168 +37,264 @@ paths:
             example: 5
         - name: status
           in: query
+          required: false
+          schema:
+            $ref: '#/components/schemas/KanjiStatus'
+        - name: q
+          in: query
+          required: false
           schema:
             type: string
-            example: "Published"
+            maxLength: 50
       responses:
         '200':
           description: Danh sách Kanji và thông tin phân trang
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/PagedKanjiResponse'
+                $ref: '#/components/schemas/PagedAdminKanjiResponse'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
 
     post:
-      summary: Tạo mới một thẻ Kanji
+      operationId: adminCreateKanji
+      summary: Tạo mới một thẻ Kanji ở trạng thái Draft
       tags:
         - Admin Kanji Management
-      security:
-        - BearerAuth: []
+      x-requirements:
+        - FR-010
+        - FR-013
       requestBody:
         required: true
         content:
           application/json:
             schema:
-              $ref: '#/components/schemas/CreateKanjiRequest'
+              $ref: '#/components/schemas/SaveKanjiRequest'
       responses:
         '201':
           description: Tạo Kanji thành công
+          headers:
+            ETag:
+              $ref: '#/components/headers/ETagHeader'
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/AdminKanjiDetailDto'
+                $ref: '#/components/schemas/KanjiAdminDetailDto'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
 
   /kanji/{id}:
     get:
-      summary: Xem chi tiết một Kanji kèm lịch sử các phiên bản
+      operationId: adminGetKanji
+      summary: Xem chi tiết một Kanji kèm ETag phiên bản đồng thời
       tags:
         - Admin Kanji Management
-      security:
-        - BearerAuth: []
+      x-requirements:
+        - FR-010
       parameters:
-        - name: id
-          in: path
-          required: true
-          schema:
-          type: integer
-          format: int32
-          example: 1
+        - $ref: '#/components/parameters/KanjiIdParam'
       responses:
         '200':
           description: Chi tiết Kanji
+          headers:
+            ETag:
+              $ref: '#/components/headers/ETagHeader'
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/AdminKanjiDetailDto'
+                $ref: '#/components/schemas/KanjiAdminDetailDto'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
 
     put:
-      summary: Cập nhật Kanji
+      operationId: adminUpdateKanji
+      summary: Cập nhật nội dung Kanji (tự động chụp KanjiRevisions nếu đang Published)
       tags:
         - Admin Kanji Management
-      security:
-        - BearerAuth: []
+      x-requirements:
+        - FR-010
+        - FR-013
       parameters:
-        - name: id
-          in: path
-          required: true
-          schema:
-          type: integer
-          format: int32
-          example: 1
+        - $ref: '#/components/parameters/KanjiIdParam'
+        - $ref: '#/components/parameters/IfMatchHeader'
       requestBody:
         required: true
         content:
           application/json:
             schema:
-              $ref: '#/components/schemas/UpdateKanjiRequest'
+              $ref: '#/components/schemas/SaveKanjiRequest'
       responses:
         '200':
           description: Cập nhật thành công
+          headers:
+            ETag:
+              $ref: '#/components/headers/ETagHeader'
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/AdminKanjiDetailDto'
+                $ref: '#/components/schemas/KanjiAdminDetailDto'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '412':
+          $ref: '#/components/responses/PreconditionFailed'
+        '428':
+          $ref: '#/components/responses/PreconditionRequired'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
 
-    delete:
-      summary: Xóa thẻ Kanji
-      tags:
-        - Admin Kanji Management
-      security:
-        - BearerAuth: []
-      parameters:
-        - name: id
-          in: path
-          required: true
-          schema:
-          type: integer
-          format: int32
-          example: 1
-      responses:
-        '204':
-          description: Xóa thành công
-
-/kanji/{id}/submit-review:
+  /kanji/{id}/submit-review:
     post:
-      summary: Gửi duyệt thẻ Kanji Draft -> InReview
+      operationId: adminSubmitReviewKanji
+      summary: Gửi duyệt thẻ Kanji (Draft -> InReview)
       tags:
         - Admin Kanji Management
-      security:
-        - BearerAuth: []
+      x-requirements:
+        - FR-010
+        - FR-013
       parameters:
-        - name: id
-          in: path
-          required: true
-          schema:
-            type: integer
-            format: int32
+        - $ref: '#/components/parameters/KanjiIdParam'
+        - $ref: '#/components/parameters/IfMatchHeader'
       responses:
         '200':
           description: Đã chuyển trạng thái sang InReview
+          headers:
+            ETag:
+              $ref: '#/components/headers/ETagHeader'
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/AdminKanjiDetailDto'
+                $ref: '#/components/schemas/KanjiAdminDetailDto'
         '400':
-          description: Trạng thái hiện tại không hợp lệ hoặc thiếu trường bắt buộc
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '412':
+          $ref: '#/components/responses/PreconditionFailed'
+        '428':
+          $ref: '#/components/responses/PreconditionRequired'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
 
   /kanji/{id}/publish:
     post:
+      operationId: adminPublishKanji
       summary: Xuất bản thẻ Kanji (InReview -> Published)
       tags:
         - Admin Kanji Management
-      security:
-        - BearerAuth: []
+      x-requirements:
+        - FR-010
+        - FR-013
       parameters:
-        - name: id
-          in: path
-          required: true
-          schema:
-            type: integer
-            format: int32
+        - $ref: '#/components/parameters/KanjiIdParam'
+        - $ref: '#/components/parameters/IfMatchHeader'
       responses:
         '200':
           description: Xuất bản thành công
+          headers:
+            ETag:
+              $ref: '#/components/headers/ETagHeader'
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/AdminKanjiDetailDto'
+                $ref: '#/components/schemas/KanjiAdminDetailDto'
         '400':
-          description: Thiếu media hoặc chưa đạt điều kiện xuất bản
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '412':
+          $ref: '#/components/responses/PreconditionFailed'
+        '428':
+          $ref: '#/components/responses/PreconditionRequired'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+
+  /kanji/{id}/archive:
+    post:
+      operationId: adminArchiveKanji
+      summary: Lưu trữ (ẩn mềm) thẻ Kanji sang trạng thái Archived (CR-004)
+      tags:
+        - Admin Kanji Management
+      x-requirements:
+        - FR-010
+        - FR-013
+      parameters:
+        - $ref: '#/components/parameters/KanjiIdParam'
+        - $ref: '#/components/parameters/IfMatchHeader'
+      responses:
+        '200':
+          description: Lưu trữ thành công
+          headers:
+            ETag:
+              $ref: '#/components/headers/ETagHeader'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/KanjiAdminDetailDto'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '412':
+          $ref: '#/components/responses/PreconditionFailed'
+        '428':
+          $ref: '#/components/responses/PreconditionRequired'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
 
   /kanji/{id}/revisions:
     get:
+      operationId: adminGetKanjiRevisions
       summary: Lấy lịch sử các phiên bản chỉnh sửa của Kanji
       tags:
         - Admin Kanji Management
-      security:
-        - BearerAuth: []
+      x-requirements:
+        - FR-010
       parameters:
-        - name: id
-          in: path
-          required: true
-          schema:
-            type: integer
-            format: int32
+        - $ref: '#/components/parameters/KanjiIdParam'
       responses:
         '200':
           description: Danh sách các phiên bản Kanji
@@ -208,42 +303,28 @@ paths:
               schema:
                 type: array
                 items:
-                  type: object
-                  properties:
-                    id:
-                      type: string
-                      format: uuid
-                    version:
-                      type: integer
-                    contentJson:
-                      type: string
-                    createdBy:
-                      type: string
-                      format: uuid
-                    createdAt:
-                      type: string
-                      format: date-time
+                  $ref: '#/components/schemas/KanjiRevisionDto'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
 
-
-# FR-011: Quản lý tài khoản user và an toàn hệ thống
+  # FR-011: Quản lý tài khoản user và an toàn hệ thống
   /users:
     get:
+      operationId: adminListUsers
       summary: Lấy danh sách người dùng hệ thống
       tags:
         - Admin User Management
-      security:
-        - BearerAuth: []
+      x-requirements:
+        - FR-011
       parameters:
-        - name: page
-          in: query
-          schema:
-            type: integer
-            default: 1
-        - name: pageSize
-          in: query
-          schema:
-            type: integer
-            default: 20
+        - $ref: '#/components/parameters/PageParam'
+        - $ref: '#/components/parameters/PageSizeParam'
       responses:
         '200':
           description: Danh sách tài khoản
@@ -251,14 +332,24 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/PagedUserResponse'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
 
   /users/{id}/roles:
     put:
-      summary: Cập nhật vai trò/quản trị cho tài khoản
+      operationId: adminUpdateUserRoles
+      summary: Cập nhật vai trò cho tài khoản
       tags:
         - Admin User Management
-      security:
-        - BearerAuth: []
+      x-requirements:
+        - FR-011
+        - FR-013
       parameters:
         - name: id
           in: path
@@ -283,14 +374,28 @@ paths:
       responses:
         '200':
           description: Phân quyền thành công
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
 
   /users/{id}/status:
     patch:
+      operationId: adminUpdateUserStatus
       summary: Khóa hoặc kích hoạt lại tài khoản người dùng
       tags:
         - Admin User Management
-      security:
-        - BearerAuth: []
+      x-requirements:
+        - FR-011
+        - FR-013
       parameters:
         - name: id
           in: path
@@ -310,32 +415,47 @@ paths:
                 status:
                   type: string
                   enum: [Active, Locked]
-                  example: "Locked"
+                  example: Locked
       responses:
         '200':
           description: Cập nhật trạng thái thành công
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
 
-# FR-012: Tiếp nhận và xử lý báo lỗi từu user
+  # FR-012: Tiếp nhận và xử lý báo lỗi từ người dùng
   /feedbacks:
     get:
+      operationId: adminListFeedbacks
       summary: Lấy danh sách phản hồi/báo lỗi từ người học
       tags:
         - Admin Feedback Management
-      security:
-        - BearerAuth: []
+      x-requirements:
+        - FR-012
       parameters:
         - name: type
           in: query
           schema:
             type: string
             enum: [ContentError, Bug, Suggestion]
-            example: "ContentError"
+            example: ContentError
         - name: status
           in: query
           schema:
             type: string
             enum: [Open, InProgress, Resolved, Rejected]
-            example: "Open"
+            example: Open
+        - $ref: '#/components/parameters/PageParam'
+        - $ref: '#/components/parameters/PageSizeParam'
       responses:
         '200':
           description: Danh sách Feedback
@@ -345,14 +465,24 @@ paths:
                 type: array
                 items:
                   $ref: '#/components/schemas/FeedbackDto'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
 
   /feedbacks/{id}/resolve:
     post:
+      operationId: adminResolveFeedback
       summary: Xử lý và duyệt phản hồi
       tags:
         - Admin Feedback Management
-      security:
-        - BearerAuth: []
+      x-requirements:
+        - FR-012
+        - FR-013
       parameters:
         - name: id
           in: path
@@ -372,24 +502,35 @@ paths:
               properties:
                 adminNote:
                   type: string
-                  example: "Đã sửa lại âm Hán Việt chuẩn."
+                  example: Đã sửa lại âm Hán Việt chuẩn.
                 status:
                   type: string
                   enum: [Resolved, Rejected]
-                  example: "Resolved"
+                  example: Resolved
       responses:
         '200':
           description: Cập nhật trạng thái xử lý feedback thành công
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
 
-
-# FR-013: Truy vết thao tác quản trị
+  # FR-013: Truy vết thao tác quản trị (chỉ đọc, không có PUT/PATCH/DELETE)
   /audit-logs:
     get:
+      operationId: adminListAuditLogs
       summary: Truy vấn nhật ký tác vụ Admin
       tags:
         - Admin Audit Logs
-      security:
-        - BearerAuth: []
+      x-requirements:
+        - FR-013
+        - NFR-004
       parameters:
         - name: actorUserId
           in: query
@@ -400,12 +541,9 @@ paths:
           in: query
           schema:
             type: string
-            example: "Kanji"
-        - name: page
-          in: query
-          schema:
-            type: integer
-            default: 1
+            example: Kanji
+        - $ref: '#/components/parameters/PageParam'
+        - $ref: '#/components/parameters/PageSizeParam'
       responses:
         '200':
           description: Danh sách nhật ký thao tác
@@ -413,16 +551,24 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/PagedAuditLogResponse'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
 
-
-# FR-014: Quản lý bài kiểm tra đầu vào
-/placement-questions:
+  # FR-014: Quản lý bài kiểm tra đầu vào
+  /placement-questions:
     get:
+      operationId: adminListPlacementQuestions
       summary: Lấy danh sách câu hỏi kiểm tra đầu vào
       tags:
         - Admin Placement Management
-      security:
-        - BearerAuth: []
+      x-requirements:
+        - FR-014
       parameters:
         - name: jlptLevel
           in: query
@@ -437,12 +583,23 @@ paths:
       responses:
         '200':
           description: Danh sách câu hỏi đầu vào
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+
     post:
+      operationId: adminCreatePlacementQuestion
       summary: Tạo mới câu hỏi kiểm tra đầu vào
       tags:
         - Admin Placement Management
-      security:
-        - BearerAuth: []
+      x-requirements:
+        - FR-014
+        - FR-013
       requestBody:
         required: true
         content:
@@ -475,14 +632,24 @@ paths:
       responses:
         '201':
           description: Tạo câu hỏi thành công
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
 
   /placement-questions/{id}:
     put:
+      operationId: adminUpdatePlacementQuestion
       summary: Cập nhật nội dung câu hỏi đầu vào
       tags:
         - Admin Placement Management
-      security:
-        - BearerAuth: []
+      x-requirements:
+        - FR-014
+        - FR-013
       parameters:
         - name: id
           in: path
@@ -506,8 +673,10 @@ paths:
                   maximum: 5
                 options:
                   type: array
+                  minItems: 2
                   items:
                     type: object
+                    required: [optionText, isCorrect]
                     properties:
                       optionText:
                         type: string
@@ -516,14 +685,26 @@ paths:
       responses:
         '200':
           description: Cập nhật thành công
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
 
   /placement-questions/{id}/active:
     patch:
+      operationId: adminTogglePlacementQuestionActive
       summary: Bật/tắt trạng thái hoạt động của câu hỏi đầu vào (FR-014 AC-02)
       tags:
         - Admin Placement Management
-      security:
-        - BearerAuth: []
+      x-requirements:
+        - FR-014
+        - FR-013
       parameters:
         - name: id
           in: path
@@ -544,31 +725,41 @@ paths:
       responses:
         '200':
           description: Cập nhật trạng thái thành công
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
         '409':
-          description: Không thể vô hiệu hóa vì số lượng câu hỏi active sẽ giảm xuống dưới ngưỡng tối thiểu (AC-02)
+          $ref: '#/components/responses/Conflict'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
 
-
-# FR-015: Báo cáo chỉ số và Analytics Sản phẩm 
+  # FR-015: Báo cáo chỉ số và Analytics Sản phẩm
   /dashboard/metrics:
     get:
+      operationId: adminGetDashboardMetrics
       summary: Lấy dữ liệu thống kê DAU, WAU, MAU và tỷ lệ Retention
       tags:
         - Admin Analytics Dashboard
-      security:
-        - BearerAuth: []
+      x-requirements:
+        - FR-015
       parameters:
         - name: fromDate
           in: query
           schema:
             type: string
             format: date
-            example: "2026-10-01"
+            example: '2026-10-01'
         - name: toDate
           in: query
           schema:
             type: string
             format: date
-            example: "2026-11-01"
+            example: '2026-11-01'
       responses:
         '200':
           description: Chỉ số thống kê tổng quan hệ thống
@@ -576,11 +767,17 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/DashboardMetricsResponse'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
 
+  # FR-016 đến FR-018: thuộc phạm vi R2–R4
 
-# FR-016 đến FR-018: chưa thiết kế, thuộc R4/R5
-
-# Khuôn mẫu và cổng bảo vệ
 components:
   securitySchemes:
     BearerAuth:
@@ -588,21 +785,207 @@ components:
       scheme: bearer
       bearerFormat: JWT
 
+  headers:
+    ETagHeader:
+      description: Strong ETag mã hóa Base64 của cột `RowVersion` dùng cho Optimistic Concurrency.
+      schema:
+        type: string
+        example: '"AQIDBAUGBwg="'
+
+  parameters:
+    KanjiIdParam:
+      name: id
+      in: path
+      required: true
+      schema:
+        type: integer
+        format: int32
+        example: 1
+    IfMatchHeader:
+      name: If-Match
+      in: header
+      required: true
+      description: Strong ETag nhận được từ `GET /kanji/{id}` để chống ghi đè đồng thời.
+      schema:
+        type: string
+        example: '"AQIDBAUGBwg="'
+    PageParam:
+      name: page
+      in: query
+      required: false
+      schema:
+        type: integer
+        minimum: 1
+        default: 1
+    PageSizeParam:
+      name: pageSize
+      in: query
+      required: false
+      schema:
+        type: integer
+        minimum: 1
+        maximum: 100
+        default: 20
+
+  responses:
+    BadRequest:
+      description: Dữ liệu đầu vào không hợp lệ
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/ProblemDetails'
+    Unauthorized:
+      description: Chưa đăng nhập hoặc token không hợp lệ
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/ProblemDetails'
+    Forbidden:
+      description: Không đủ quyền truy cập (`EditorOrAdmin` / `AdminOnly`)
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/ProblemDetails'
+    NotFound:
+      description: Không tìm thấy tài nguyên
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/ProblemDetails'
+    Conflict:
+      description: Xung đột quy tắc nghiệp vụ (trùng ký tự, trạng thái không hợp lệ)
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/ProblemDetails'
+    PreconditionFailed:
+      description: Phiên bản `ETag` không khớp (`RowVersion` đã thay đổi bởi thao tác khác)
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/ProblemDetails'
+    PreconditionRequired:
+      description: Thiếu header `If-Match` bắt buộc
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/ProblemDetails'
+    TooManyRequests:
+      description: Vượt quá giới hạn tần suất yêu cầu
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/ProblemDetails'
+
   schemas:
-    # khuôn mẫu Kanji FR-010
-    CreateKanjiRequest:
+    ProblemDetails:
       type: object
-      required:
-        - character
-        - hanViet
-        - jlptLevel
+      required: [title, status]
+      properties:
+        type:
+          type: string
+        title:
+          type: string
+        status:
+          type: integer
+        detail:
+          type: string
+        errors:
+          type: object
+          additionalProperties:
+            type: array
+            items:
+              type: string
+
+    KanjiStatus:
+      type: string
+      enum: [Draft, InReview, Published, Archived]
+      example: Published
+
+    ReadingDto:
+      type: object
+      required: [type, kana]
+      properties:
+        type:
+          type: string
+          enum: ['On', Kun]
+        kana:
+          type: string
+          maxLength: 50
+          example: ゲツ
+        romaji:
+          type: string
+          maxLength: 50
+          nullable: true
+          example: getsu
+
+    MeaningDto:
+      type: object
+      required: [language, type, text]
+      properties:
+        language:
+          type: string
+          enum: [vi, en]
+          example: vi
+        type:
+          type: string
+          enum: [HanViet, Meaning]
+          example: HanViet
+        text:
+          type: string
+          maxLength: 300
+          example: nguyệt
+
+    SaveMeaningRequest:
+      type: object
+      required: [language, type, text]
+      properties:
+        language:
+          type: string
+          enum: [vi, en]
+          example: vi
+        type:
+          type: string
+          enum: [HanViet, Meaning]
+        text:
+          type: string
+          maxLength: 300
+          example: mặt trăng
+        sortOrder:
+          type: integer
+          default: 0
+
+    ExampleWordDto:
+      type: object
+      required: [word]
+      properties:
+        word:
+          type: string
+          maxLength: 100
+          example: 月曜日
+        reading:
+          type: string
+          maxLength: 100
+          nullable: true
+          example: げつようび
+        meaningVi:
+          type: string
+          maxLength: 300
+          nullable: true
+          example: thứ Hai
+        sentenceJa:
+          type: string
+          maxLength: 500
+          nullable: true
+          example: 月曜日にテストがあります。
+
+    SaveKanjiRequest:
+      type: object
+      required: [character, jlptLevel]
       properties:
         character:
           type: string
-          example: "月"
-        hanViet:
-          type: string
-          example: "NGUYỆT"
+          example: 月
         jlptLevel:
           type: integer
           minimum: 1
@@ -610,96 +993,207 @@ components:
           example: 5
         strokeCount:
           type: integer
+          nullable: true
           example: 4
-        meanings:
-          type: array
-          items:
-            type: string
-          example: ["Mặt trăng", "Tháng"]
-        onyomi:
-          type: array
-          items:
-            type: string
-          example: ["ゲツ", "ガツ"]
-        kunyomi:
-          type: array
-          items:
-            type: string
-          example: ["つき"]
-        mnemonicStory:
+        radical:
           type: string
-          example: "Hình lưỡi liềm mặt trăng trên bầu trời."
+          maxLength: 4
+          nullable: true
+          example: 月
+        mnemonicVi:
+          type: string
+          maxLength: 500
+          nullable: true
+          example: Vầng trăng khuyết có hai vệt mây ngang qua.
         mnemonicImageUrl:
           type: string
-          example: "https://cdn.renmei.app/images/kanji/tsuki.png"
+          maxLength: 500
+          nullable: true
+          example: https://cdn.renmei.app/media/n5/image/6708.webp
+        strokeOrderAnimationUrl:
+          type: string
+          maxLength: 500
+          nullable: true
+          example: https://cdn.renmei.app/media/n5/stroke/6708.mp4
         audioUrl:
           type: string
-          example: "https://cdn.renmei.app/audio/kanji/tsuki.mp3"
-
-    UpdateKanjiRequest:
-      type: object
-      properties:
-        hanViet:
-          type: string
-          example: "NGUYỆT"
+          maxLength: 500
+          nullable: true
+          example: https://cdn.renmei.app/media/n5/audio/6708-1.mp3
+        sourceId:
+          type: integer
+          nullable: true
+          example: 6
+        readings:
+          type: array
+          items:
+            $ref: '#/components/schemas/ReadingDto'
         meanings:
           type: array
           items:
-            type: string
-          example: ["Mặt trăng", "Tháng"]
-        mnemonicStory:
-          type: string
-          example: "Cập nhật câu chuyện mẹo nhớ chi tiết hơn."
+            $ref: '#/components/schemas/SaveMeaningRequest'
+        exampleWords:
+          type: array
+          items:
+            $ref: '#/components/schemas/ExampleWordDto'
 
-    AdminKanjiDetailDto:
+    AdminKanjiSummaryDto:
       type: object
+      required: [id, character, jlptLevel, status, version, hanViet, hasImage, hasStrokeAnimation, hasAudio]
       properties:
         id:
-        type: integer
-        format: int32
-        example: 1
+          type: integer
+          format: int32
+          example: 1
         character:
           type: string
-          example: "月"
-        hanViet:
-          type: string
-          example: "NGUYỆT"
+          example: 月
         jlptLevel:
           type: integer
           minimum: 1
           maximum: 5
           example: 5
+        status:
+          $ref: '#/components/schemas/KanjiStatus'
+        version:
+          type: integer
+          example: 1
+        hanViet:
+          type: array
+          items:
+            type: string
+          example: [nguyệt]
+        hasImage:
+          type: boolean
+          example: true
+        hasStrokeAnimation:
+          type: boolean
+          example: true
+        hasAudio:
+          type: boolean
+          example: true
+
+    KanjiAdminDetailDto:
+      type: object
+      required: [id, character, jlptLevel, status, version, sourceId, createdAt, readings, meanings, exampleWords]
+      properties:
+        id:
+          type: integer
+          format: int32
+          example: 1
+        character:
+          type: string
+          example: 月
+        jlptLevel:
+          type: integer
+          minimum: 1
+          maximum: 5
+          example: 5
+        status:
+          $ref: '#/components/schemas/KanjiStatus'
         version:
           type: integer
           example: 2
-        status:
+        strokeCount:
+          type: integer
+          nullable: true
+          example: 4
+        radical:
           type: string
-          example: "Published"
+          nullable: true
+          example: 月
+        mnemonicVi:
+          type: string
+          nullable: true
+          example: Vầng trăng khuyết có hai vệt mây ngang qua.
+        mnemonicImageUrl:
+          type: string
+          nullable: true
+          example: https://cdn.renmei.app/media/n5/image/6708.webp
+        strokeOrderAnimationUrl:
+          type: string
+          nullable: true
+          example: https://cdn.renmei.app/media/n5/stroke/6708.mp4
+        audioUrl:
+          type: string
+          nullable: true
+          example: https://cdn.renmei.app/media/n5/audio/6708-1.mp3
+        sourceId:
+          type: integer
+          example: 6
         createdBy:
           type: string
           format: uuid
+          nullable: true
+        createdAt:
+          type: string
+          format: date-time
+        updatedAt:
+          type: string
+          format: date-time
+          nullable: true
+        publishedAt:
+          type: string
+          format: date-time
+          nullable: true
+        readings:
+          type: array
+          items:
+            $ref: '#/components/schemas/ReadingDto'
+        meanings:
+          type: array
+          items:
+            $ref: '#/components/schemas/MeaningDto'
+        exampleWords:
+          type: array
+          items:
+            $ref: '#/components/schemas/ExampleWordDto'
+
+    KanjiRevisionDto:
+      type: object
+      required: [id, kanjiId, version, contentJson, createdAt]
+      properties:
+        id:
+          type: string
+          format: uuid
+        kanjiId:
+          type: integer
+          format: int32
+        version:
+          type: integer
+          example: 1
+        contentJson:
+          type: string
+        createdBy:
+          type: string
+          format: uuid
+          nullable: true
         createdAt:
           type: string
           format: date-time
 
-    PagedKanjiResponse:
+    PagedAdminKanjiResponse:
       type: object
+      required: [items, page, pageSize, totalItems, totalPages]
       properties:
-        totalCount:
-          type: integer
-          example: 100
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/AdminKanjiSummaryDto'
         page:
           type: integer
           example: 1
         pageSize:
           type: integer
           example: 20
-        items:
-          type: array
-          items:
-            $ref: '#/components/schemas/AdminKanjiDetailDto'
+        totalItems:
+          type: integer
+          example: 80
+        totalPages:
+          type: integer
+          example: 4
 
-    # khuôn mẫu quản lí người dùng FR-011
+    # Khuôn mẫu quản lý người dùng FR-011 (CR-006)
     UserDto:
       type: object
       properties:
@@ -708,40 +1202,54 @@ components:
           format: uuid
         email:
           type: string
-          example: "user@example.com"
-        fullName:
+          format: email
+          example: user@example.com
+        displayName:
           type: string
-          example: "Nguyễn Văn B"
+          nullable: true
+          example: Nguyễn Văn B
+        currentLevel:
+          type: integer
+          minimum: 1
+          maximum: 5
+          nullable: true
+          example: 5
         status:
           type: string
-          example: "Active"
+          enum: [Active, Locked, Deleted]
+          example: Active
         roles:
           type: array
           items:
             type: string
-          example: ["Learner", "Editor"]
+            enum: [User, Editor, Admin]
+          example: [User, Editor]
         createdAt:
           type: string
           format: date-time
 
     PagedUserResponse:
       type: object
+      required: [items, page, pageSize, totalItems, totalPages]
       properties:
-        totalCount:
-          type: integer
-          example: 50
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/UserDto'
         page:
           type: integer
           example: 1
         pageSize:
           type: integer
           example: 20
-        items:
-          type: array
-          items:
-            $ref: '#/components/schemas/UserDto'
+        totalItems:
+          type: integer
+          example: 50
+        totalPages:
+          type: integer
+          example: 3
 
-    # khuôn mẫu phản hồi FR-012
+    # Khuôn mẫu phản hồi FR-012
     FeedbackDto:
       type: object
       properties:
@@ -758,63 +1266,76 @@ components:
           example: 1
         type:
           type: string
-          example: "ContentError"
+          enum: [ContentError, Bug, Suggestion]
+          example: ContentError
         description:
           type: string
-          example: "Chữ này bị sai âm Kunyomi."
+          example: Chữ này bị sai âm Kunyomi.
         status:
           type: string
-          example: "Open"
+          enum: [Open, InProgress, Resolved, Rejected]
+          example: Open
         adminNote:
           type: string
+          nullable: true
         createdAt:
           type: string
           format: date-time
 
-    # khuôn mẫu nhật ký kiểm toán FR-013
+    # Khuôn mẫu nhật ký kiểm toán FR-013
     AuditLogDto:
       type: object
       properties:
         id:
-          type: string
-          format: uuid
+          type: integer
+          format: int64
+          example: 1024
         actorUserId:
           type: string
           format: uuid
+          nullable: true
         action:
           type: string
-          example: "UPDATE_KANJI"
+          example: UPDATE_KANJI
         entityType:
           type: string
-          example: "Kanji"
+          example: Kanji
         entityId:
           type: string
-          example: "c0a80101-0000-0000-0000-000000000001"
+          example: '1'
+        detailsJson:
+          type: string
+          nullable: true
         ipAddress:
           type: string
-          example: "127.0.0.1"
+          nullable: true
+          example: 127.0.0.1
         createdAt:
           type: string
           format: date-time
 
     PagedAuditLogResponse:
       type: object
+      required: [items, page, pageSize, totalItems, totalPages]
       properties:
-        totalCount:
-          type: integer
-          example: 200
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/AuditLogDto'
         page:
           type: integer
           example: 1
         pageSize:
           type: integer
           example: 20
-        items:
-          type: array
-          items:
-            $ref: '#/components/schemas/AuditLogDto'
+        totalItems:
+          type: integer
+          example: 200
+        totalPages:
+          type: integer
+          example: 10
 
-    # khuôn mẫu phân tích FR-014, FR-015
+    # Khuôn mẫu phân tích FR-015
     DashboardMetricsResponse:
       type: object
       properties:

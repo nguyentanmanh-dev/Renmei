@@ -11,8 +11,9 @@ public sealed class KanjiMeaningConfiguration : IEntityTypeConfiguration<KanjiMe
         b.ToTable("KanjiMeanings");
         b.HasKey(x => x.Id);
 
+        b.Property(x => x.Language).HasMaxLength(10).IsRequired().HasDefaultValue("vi");
         b.Property(x => x.Type).HasConversion<string>().HasMaxLength(20).IsRequired();
-        b.Property(x => x.Text).HasMaxLength(200).IsRequired();
+        b.Property(x => x.Text).HasMaxLength(300).IsRequired();
 
         b.HasIndex(x => new { x.KanjiId, x.Type });
     }

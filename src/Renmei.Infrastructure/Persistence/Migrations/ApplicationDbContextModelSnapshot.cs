@@ -78,8 +78,10 @@ namespace Renmei.Infrastructure.Persistence.Migrations
                     SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<int>("Id"));
 
                     b.Property<string>("AttributionText")
-                        .HasMaxLength(500)
-                        .HasColumnType("nvarchar(500)");
+                        .HasColumnType("nvarchar(max)");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("datetime2");
 
                     b.Property<string>("License")
                         .IsRequired()
@@ -95,12 +97,19 @@ namespace Renmei.Infrastructure.Persistence.Migrations
 
                     b.Property<string>("Name")
                         .IsRequired()
-                        .HasMaxLength(100)
-                        .HasColumnType("nvarchar(100)");
+                        .HasMaxLength(200)
+                        .HasColumnType("nvarchar(200)");
 
                     b.Property<string>("Url")
                         .HasMaxLength(500)
                         .HasColumnType("nvarchar(500)");
+
+                    b.Property<string>("Usage")
+                        .IsRequired()
+                        .ValueGeneratedOnAdd()
+                        .HasMaxLength(200)
+                        .HasColumnType("nvarchar(200)")
+                        .HasDefaultValue("general");
 
                     b.HasKey("Id");
 
@@ -108,6 +117,76 @@ namespace Renmei.Infrastructure.Persistence.Migrations
                         .IsUnique();
 
                     b.ToTable("ContentSources", (string)null);
+
+                    b.HasData(
+                        new
+                        {
+                            Id = 1,
+                            AttributionText = "Ứng dụng này dùng dữ liệu KANJIDIC2, tài sản của Electronic Dictionary Research and Development Group, theo giấy phép CC BY-SA 4.0.",
+                            CreatedAt = new DateTime(2026, 11, 14, 0, 0, 0, 0, DateTimeKind.Utc),
+                            License = "CC BY-SA 4.0",
+                            LicenseCheckedAt = new DateTime(2026, 11, 14, 0, 0, 0, 0, DateTimeKind.Utc),
+                            LicenseUrl = "https://creativecommons.org/licenses/by-sa/4.0/",
+                            Name = "KANJIDIC2",
+                            Url = "https://www.edrdg.org/wiki/index.php/KANJIDIC_Project",
+                            Usage = "kanji-core, readings, meanings-en, stroke-count, radical, grade, freq, han-viet-reference, jlpt-reference"
+                        },
+                        new
+                        {
+                            Id = 2,
+                            AttributionText = "Hoạt ảnh nét viết và âm thanh từ Kanji alive, CC BY 4.0",
+                            CreatedAt = new DateTime(2026, 11, 14, 0, 0, 0, 0, DateTimeKind.Utc),
+                            License = "CC BY 4.0",
+                            LicenseCheckedAt = new DateTime(2026, 11, 13, 0, 0, 0, 0, DateTimeKind.Utc),
+                            LicenseUrl = "https://creativecommons.org/licenses/by/4.0/",
+                            Name = "Kanji alive",
+                            Url = "https://github.com/kanjialive/kanji-data-media",
+                            Usage = "stroke-animation, example-audio"
+                        },
+                        new
+                        {
+                            Id = 3,
+                            AttributionText = "Dữ liệu nét viết từ KanjiVG, © Ulrich Apel, CC BY-SA 3.0, kanjivg.tagaini.net",
+                            CreatedAt = new DateTime(2026, 11, 14, 0, 0, 0, 0, DateTimeKind.Utc),
+                            License = "CC BY-SA 3.0",
+                            LicenseCheckedAt = new DateTime(2026, 11, 13, 0, 0, 0, 0, DateTimeKind.Utc),
+                            LicenseUrl = "https://creativecommons.org/licenses/by-sa/3.0/",
+                            Name = "KanjiVG",
+                            Url = "https://kanjivg.tagaini.net",
+                            Usage = "stroke-svg"
+                        },
+                        new
+                        {
+                            Id = 4,
+                            AttributionText = "Các câu ví dụ lấy từ Tatoeba, theo CC BY 2.0 FR, mỗi câu ghi mã câu và người đóng góp.",
+                            CreatedAt = new DateTime(2026, 11, 14, 0, 0, 0, 0, DateTimeKind.Utc),
+                            License = "CC BY 2.0 FR",
+                            LicenseCheckedAt = new DateTime(2026, 11, 14, 0, 0, 0, 0, DateTimeKind.Utc),
+                            LicenseUrl = "https://creativecommons.org/licenses/by/2.0/fr/",
+                            Name = "Tatoeba",
+                            Url = "https://tatoeba.org",
+                            Usage = "example-sentence"
+                        },
+                        new
+                        {
+                            Id = 5,
+                            AttributionText = "Danh sách Kanji theo cấp JLPT từ tài nguyên của Jonathan Waller. Đây là danh sách không chính thức.",
+                            CreatedAt = new DateTime(2026, 11, 14, 0, 0, 0, 0, DateTimeKind.Utc),
+                            License = "chưa xác định",
+                            Name = "Danh sách cấp độ JLPT - tanos.co.uk",
+                            Url = "https://www.tanos.co.uk/jlpt/skills/kanji/",
+                            Usage = "jlpt-level"
+                        },
+                        new
+                        {
+                            Id = 6,
+                            AttributionText = "Hình minh họa gợi nhớ Kanji do Nguyễn Tấn Mạnh biên soạn",
+                            CreatedAt = new DateTime(2026, 11, 14, 0, 0, 0, 0, DateTimeKind.Utc),
+                            License = "Chủ sở hữu ứng dụng Renmei giữ toàn quyền",
+                            LicenseCheckedAt = new DateTime(2026, 11, 13, 0, 0, 0, 0, DateTimeKind.Utc),
+                            Name = "Hình minh họa tự biên soạn",
+                            Usage = "mnemonic-image, mnemonic-text, meanings-vi, examples"
+                        });
                 });
 
             modelBuilder.Entity("Renmei.Domain.Content.ExampleWord", b =>
@@ -134,6 +213,10 @@ namespace Renmei.Infrastructure.Persistence.Migrations
                         .HasMaxLength(100)
                         .HasColumnType("nvarchar(100)");
 
+                    b.Property<string>("SentenceJa")
+                        .HasMaxLength(500)
+                        .HasColumnType("nvarchar(500)");
+
                     b.Property<int>("SortOrder")
                         .HasColumnType("int");
 
@@ -146,8 +229,8 @@ namespace Renmei.Infrastructure.Persistence.Migrations
 
                     b.Property<string>("Word")
                         .IsRequired()
-                        .HasMaxLength(50)
-                        .HasColumnType("nvarchar(50)");
+                        .HasMaxLength(100)
+                        .HasColumnType("nvarchar(100)");
 
                     b.HasKey("Id");
 
@@ -229,6 +312,9 @@ namespace Renmei.Infrastructure.Persistence.Migrations
                         .HasColumnType("nvarchar(4)")
                         .UseCollation("Latin1_General_100_BIN2");
 
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("datetime2");
+
                     b.Property<Guid?>("CreatedBy")
                         .HasColumnType("uniqueidentifier");
 
@@ -280,12 +366,20 @@ namespace Renmei.Infrastructure.Persistence.Migrations
                     b.Property<int?>("StrokeCount")
                         .HasColumnType("int");
 
-                    b.Property<string>("StrokeOrderGifUrl")
+                    b.Property<string>("StrokeOrderAnimationUrl")
                         .HasMaxLength(500)
                         .HasColumnType("nvarchar(500)");
 
+                    b.Property<DateTime?>("UpdatedAt")
+                        .HasColumnType("datetime2");
+
                     b.Property<Guid?>("UpdatedBy")
                         .HasColumnType("uniqueidentifier");
+
+                    b.Property<int>("Version")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("int")
+                        .HasDefaultValue(1);
 
                     b.HasKey("Id");
 
@@ -307,6 +401,10 @@ namespace Renmei.Infrastructure.Persistence.Migrations
                     b.ToTable("Kanji", null, t =>
                         {
                             t.HasCheckConstraint("CK_Kanji_JlptLevel", "[JlptLevel] BETWEEN 1 AND 5");
+
+                            t.HasCheckConstraint("CK_Kanji_Status", "[Status] IN ('Draft', 'InReview', 'Published', 'Archived')");
+
+                            t.HasCheckConstraint("CK_Kanji_Version", "[Version] >= 1");
                         });
                 });
 
@@ -324,13 +422,20 @@ namespace Renmei.Infrastructure.Persistence.Migrations
                     b.Property<int>("KanjiId")
                         .HasColumnType("int");
 
+                    b.Property<string>("Language")
+                        .IsRequired()
+                        .ValueGeneratedOnAdd()
+                        .HasMaxLength(10)
+                        .HasColumnType("nvarchar(10)")
+                        .HasDefaultValue("vi");
+
                     b.Property<int>("SortOrder")
                         .HasColumnType("int");
 
                     b.Property<string>("Text")
                         .IsRequired()
-                        .HasMaxLength(200)
-                        .HasColumnType("nvarchar(200)");
+                        .HasMaxLength(300)
+                        .HasColumnType("nvarchar(300)");
 
                     b.Property<string>("Type")
                         .IsRequired()
@@ -380,6 +485,41 @@ namespace Renmei.Infrastructure.Persistence.Migrations
                     b.HasIndex("KanjiId", "Type");
 
                     b.ToTable("KanjiReadings", (string)null);
+                });
+
+            modelBuilder.Entity("Renmei.Domain.Content.KanjiRevision", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<string>("ContentJson")
+                        .IsRequired()
+                        .HasColumnType("nvarchar(max)");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("datetime2");
+
+                    b.Property<Guid?>("CreatedBy")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<int>("KanjiId")
+                        .HasColumnType("int");
+
+                    b.Property<int>("Version")
+                        .HasColumnType("int");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("CreatedBy");
+
+                    b.HasIndex("KanjiId", "Version")
+                        .IsUnique();
+
+                    b.ToTable("KanjiRevisions", null, t =>
+                        {
+                            t.HasCheckConstraint("CK_KanjiRevisions_Version", "[Version] >= 1");
+                        });
                 });
 
             modelBuilder.Entity("Renmei.Domain.Learning.ReviewLog", b =>
@@ -496,11 +636,37 @@ namespace Renmei.Infrastructure.Persistence.Migrations
                         .ValueGeneratedOnAdd()
                         .HasColumnType("uniqueidentifier");
 
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("datetime2");
+
+                    b.Property<string>("CreatedByIp")
+                        .HasMaxLength(50)
+                        .HasColumnType("nvarchar(50)");
+
+                    b.Property<string>("DeviceInfo")
+                        .HasMaxLength(255)
+                        .HasColumnType("nvarchar(255)");
+
                     b.Property<DateTime>("ExpiresAt")
                         .HasColumnType("datetime2");
 
+                    b.Property<string>("ReplacedByTokenHash")
+                        .HasMaxLength(128)
+                        .HasColumnType("nvarchar(128)");
+
                     b.Property<DateTime?>("RevokedAt")
                         .HasColumnType("datetime2");
+
+                    b.Property<string>("RevokedByIp")
+                        .HasMaxLength(50)
+                        .HasColumnType("nvarchar(50)");
+
+                    b.Property<string>("RevokedReason")
+                        .HasMaxLength(100)
+                        .HasColumnType("nvarchar(100)");
+
+                    b.Property<Guid>("TokenFamilyId")
+                        .HasColumnType("uniqueidentifier");
 
                     b.Property<string>("TokenHash")
                         .IsRequired()
@@ -511,6 +677,8 @@ namespace Renmei.Infrastructure.Persistence.Migrations
                         .HasColumnType("uniqueidentifier");
 
                     b.HasKey("Id");
+
+                    b.HasIndex("TokenFamilyId");
 
                     b.HasIndex("TokenHash")
                         .IsUnique();
@@ -614,11 +782,14 @@ namespace Renmei.Infrastructure.Persistence.Migrations
                     b.HasKey("Id");
 
                     b.HasIndex("Email")
-                        .IsUnique();
+                        .IsUnique()
+                        .HasFilter("[DeletedAt] IS NULL");
 
                     b.ToTable("Users", null, t =>
                         {
                             t.HasCheckConstraint("CK_Users_CurrentLevel", "[CurrentLevel] IS NULL OR [CurrentLevel] BETWEEN 1 AND 5");
+
+                            t.HasCheckConstraint("CK_Users_DailyNewCardGoal", "[DailyNewCardGoal] BETWEEN 1 AND 100");
                         });
                 });
 
@@ -783,6 +954,20 @@ namespace Renmei.Infrastructure.Persistence.Migrations
                 {
                     b.HasOne("Renmei.Domain.Content.Kanji", null)
                         .WithMany("Readings")
+                        .HasForeignKey("KanjiId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("Renmei.Domain.Content.KanjiRevision", b =>
+                {
+                    b.HasOne("Renmei.Domain.Users.User", null)
+                        .WithMany()
+                        .HasForeignKey("CreatedBy")
+                        .OnDelete(DeleteBehavior.Restrict);
+
+                    b.HasOne("Renmei.Domain.Content.Kanji", null)
+                        .WithMany()
                         .HasForeignKey("KanjiId")
                         .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired();

@@ -2,22 +2,22 @@
 
 | Phiên bản | Ngày | Trạng thái | Cổng | Người duyệt |
 |---|---|---|---|---|
-| 0.1 | 15-11-2026 | Draft | R1-G2 / R1-G4 | Nguyễn Tấn Mạnh |
+| 1.0 | 28-11-2026 | Approved | R1-G2 / R1-G4 | Nguyễn Tấn Mạnh |
 
 ## 1. Phạm vi và Môi trường kiểm thử
-- **Phạm vi:** Toàn bộ yêu cầu chức năng và phi chức năng thuộc phạm vi Release 1 `FR-001` đến `FR-015` và `NFR-001` đến `NFR-012`, bao gồm API Backend .NET WebApi, Pipeline Importer, thuật toán lặp lại ngắt quãng SM-2 và ứng dụng di động .NET MAUI.
+- **Phạm vi:** Toàn bộ yêu cầu chức năng và phi chức năng thuộc phạm vi Release 1 (`FR-001` đến `FR-015` và `NFR-001` đến `NFR-012`), bao gồm API Backend `.NET 10 WebApi`, Pipeline `Importer`, thuật toán lặp lại ngắt quãng SM-2 và ứng dụng di động `.NET MAUI`.
 - **Môi trường kiểm thử:**
-  - **Unit & Integration Test:** xUnit trên .NET SDK, chạy tự động qua GitHub Actions CI.
-  - **Cơ sở dữ liệu:** SQL Server 2022 Docker Container hoặc LocalDB áp dụng schema chuẩn UTC `SYSUTCDATETIME()`.
+  - **Unit, Architecture & Importer Test:** xUnit trên `.NET 10 SDK` (`Renmei.Backend.slnx`), chạy tự động ở cấu hình `Release` (`TreatWarningsAsErrors=true`) qua GitHub Actions CI (`.github/workflows/ci.yml`).
+  - **Cơ sở dữ liệu:** SQL Server 2022 Docker Container hoặc LocalDB áp dụng EF Core Migrations chuẩn UTC.
   - **API & Mobile:** Local Development Server `http://localhost:5000/api/v1` và Android Emulator API 34+.
 
-## 2. Danh mục Test Case ánh xạ từ RTM
-| TC-ID | Yêu cầu liên kết | Mô tả kịch bản kiểm thử | Loại kiểm thử |
-| :--- | :--- | :--- | :--- |
-| TC-AUTH-01 | FR-001, ADR-004 | Đăng ký, đăng nhập, cấp mới và xoay vòng Refresh Token, phát hiện tái sử dụng token | Integration |
-| TC-KANJI-01 | FR-004, FR-005 | Tra cứu Kanji theo cấp độ, kiểm tra đủ trường Hán Việt, ví dụ và URL media | Integration |
-| TC-SRS-01 | FR-007, ADR-007 | Chấm điểm ôn tập `rating` 0–>5, tính toán SM-2 và kiểm tra idempotent qua `client_event_id` | Unit / Integration |
-| TC-PLACE-01 | FR-008, FR-014 | Làm bài kiểm tra đầu vào và chặn vô hiệu hóa câu hỏi khi dưới ngưỡng tối thiểu | Integration |
-| TC-ADMIN-01 | FR-010, FR-012 | Luồng duyệt Kanji `Draft` -> `InReview` -> `Published`, xem revisions và xử lý feedback | Integration |
-| TC-NFR-012 | NFR-012 | Mở màn hình "Giới thiệu và ghi công" từ menu chính và kiểm tra hiển thị nội dung `ATTRIBUTION.md` | UI / Manual |
+## 2. Nhóm Kịch bản Kiểm thử trọng tâm ánh xạ từ RTM (`docs/rtm.md`)
 
+| Mã nhóm / TC | Yêu cầu liên kết | Mô tả kịch bản kiểm thử | Loại kiểm thử | Bộ test hiện có |
+| :--- | :--- | :--- | :--- | :--- |
+| `TC-FR001-AC01..AC02`, `TC-NFR002-AC01` | `FR-001`, `NFR-002`, `ADR-004` | Đăng ký, đăng nhập, chống dò email theo thời gian, băm mật khẩu PBKDF2-SHA512 & tự nâng cấp vòng lặp, khóa đăng nhập tài khoản `Locked` | Unit / Integration | `AuthServiceTests`, `IdentityPasswordHasherTests`, `AdminSeederTests` |
+| `TC-FR005-AC01..AC02` | `FR-005`, `ADR-006` | Tra cứu danh sách & chi tiết Kanji `Published` theo cấp độ/từ khóa, kiểm tra Hán Việt, cách đọc, ví dụ `SentenceJa` và `StrokeOrderAnimationUrl` | Unit / Integration | `KanjiQueryServiceTests`, `ListKanjiRequestValidationTests` |
+| `TC-FR003-AC01..AC05` | `FR-003`, `ADR-005`, `ADR-007` | Chấm điểm ôn tập `rating` `0..5` (`ReviewQuality`), tính toán SM-2, trạng thái `Mastered` và kiểm tra idempotent qua `ClientEventId` | Unit / Integration | `LearningDomainTests` *(Sm2EngineService ở tuần kế tiếp)* |
+| `TC-FR002-AC01..AC03`, `TC-FR014-AC01..AC02` | `FR-002`, `FR-014` | Làm bài kiểm tra trình độ đầu vào, tự chọn/bỏ qua cấp độ và chặn vô hiệu hóa câu hỏi khi dưới ngưỡng tối thiểu | Integration | *Dự kiến trước G4* |
+| `TC-FR010-AC01..AC03`, `TC-FR013-AC01` | `FR-010`, `FR-013`, `CR-004`, `CR-005` | Luồng quản trị Kanji `Draft -> InReview -> Published -> Archived`, kiểm soát `ETag`/`If-Match`, lưu `KanjiRevisions` khi sửa bản `Published`, ghi `AuditLogs` và kiểm tra Pipeline `Importer` | Unit / Integration | `AdminKanjiServiceTests`, `KanjiDomainTests`, `ContentSourceLoaderTests` |
+| `TC-NFR012-AC01` | `NFR-012` | Mở màn hình "Giới thiệu và ghi công" từ menu chính trong tối đa 2 thao tác chạm và kiểm tra khớp nội dung `data/ATTRIBUTION.md` | UI / Manual | *Dự kiến trước G4* |

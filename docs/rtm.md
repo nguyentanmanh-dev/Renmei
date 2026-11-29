@@ -1,64 +1,64 @@
 ﻿# RTM: Requirements Traceability Matrix
 
-| Phiên bản : 1.0 | Ngày : 01-11-2026 | Trạng thái : Frozen | Cổng : R1-G1 | Người duyệt : Nguyễn Tấn Mạnh |
+| Phiên bản : 1.1 | Ngày : 28-11-2026 | Trạng thái : Frozen (Updated via CR-003..CR-006) | Cổng : R1-G2 | Người duyệt : Nguyễn Tấn Mạnh |
 
 ## Ma trận truy vết yêu cầu chức năng
 
 | Mã FR		 | Tên Yêu cầu Chức năng									| Độ ưu tiên | Mô-đun / SDD													 | Bảng Dữ liệu Database																				    | Test Case ID								| Trạng thái	 |
 |---|---|---|---|---|---|
-| **FR-001** | Đăng ký và đăng nhập tài khoản							| P0		 | AuthController, AuthService, JwtProvider					 	 | `Users`, `RefreshTokens`																				    | `TC-AUTH-001`, `TC-AUTH-002`				| Pending Design |
-| **FR-002** | Kiểm tra trình độ đầu vào và chọn trình độ				| P1		 | PlacementController, PlacementService						 | `PlacementQuestions`, `PlacementAttempts`, `PlacementAttemptAnswers`									    | `TC-PLACE-001`, `TC-PLACE-002`			| Pending Design |
-| **FR-003** | Ôn tập Kanji theo thuật toán SM-2 và đánh giá năng lực   | P0	  	 | ReviewController, Sm2EngineService							 | `UserKanjiProgress`, `ReviewLogs`																		| `TC-SM2-001`, `TC-SM2-002`, `TC-SM2-003`  | Pending Design |
-| **FR-004** | Hàng đợi học hằng ngày và thống kê tiến độ				| P0		 | QueueController, DailyQueueService							 | `DailyQueues`, `UserKanjiProgress`																		| `TC-QUEUE-001`, `TC-QUEUE-002`			| Pending Design |
-| **FR-005** | Học từ vựng có hình ảnh minh họa và giọng đọc chuẩn	    | P0		 | FlashcardView , MediaService									 | `Kanji`, `KanjiMedia`, `KanjiExamples`																	| `TC-FLASH-001`, `TC-FLASH-002`			| Pending Design |
-| **FR-006** | Duy trì chuỗi ngày Học									| P0		 | StreakService, GamificationEngine							 | `UserStreaks`																							| `TC-STRK-001`, `TC-STRK-002`				| Pending Design |
-| **FR-007** | Hội thoại tình huống Ngắn và giao tiếp Freestyle			| P1		 | ChatController, RoleplayChatEngine							 | `ChatScenarios`,`ChatSessions`, `ChatMessages`															| `TC-CHAT-001`, `TC-CHAT-002`				| Pending Design |
-| **FR-010** | Quản lý Nội dung Kanji và lịch sử phiên bản				| P0		 | AdminKanjiController, RevisionService						 | `Kanji`, `KanjiRevisions`																				| `TC-ADM-010-01`, `TC-ADM-010-02`			| Pending Design |
-| **FR-011** | Quản lý tài khoản user và an toàn						| P0 / P1	 | AdminUserController, IdentityService							 | `Users`, `UserRoles`, `RefreshTokens`                                                                    | `TC-ADM-011-01`, `TC-ADM-011-02`			| Pending Design |
-| **FR-012** | Tiếp nhận và xử lý báo lỗi								| P0		 | AdminFeedbackController, FeedbackService						 | `Feedbacks`																								| `TC-ADM-012-01`							| Pending Design |
-| **FR-013** | Truy vết thao tác quản trị							    | P0		 | AuditLogMiddleware, AuditService								 | `AuditLogs`																								| `TC-ADM-013-01`, `TC-ADM-013-02`			| Pending Design |
-| **FR-014** | Quản lý Bài kiểm tra Đầu vào							    | P1		 | AdminPlacementController										 | `PlacementQuestions`, `PlacementOptions`																	| `TC-ADM-014-01`							| Pending Design |
-| **FR-015** | Báo cáo chỉ số và Analytics sản phẩm						| P0 / P1	 | AnalyticsController, MetricsWorkerJob						 | `DailyMetrics`, `ReviewLogs`																				| `TC-ADM-015-01`							| Pending Design |
-| **FR-016** | Quản lý nội dung và cấu hình trò chơi					| P1		 | GameContentAdminController, GameContentAdminService			 | `GameModes`, `KanjiGroups`, `KanjiGroupItems`, `Bosses`, `CaseFiles`, `CaseChapters`, `ShadowingClips`   | `TC-ADM-016-01`, `TC-ADM-016-02`			| Pending Design |
-| **FR-017** | Kiểm duyệt và chống gian lận trò chơi					| P1		 | GameModerationController, GameModerationService				 | `Reports`, `GameSessions`, `GameProfiles`, `AuditLogs`													| `TC-ADM-017-01`							| Pending Design |
-| **FR-018** | Kiểm duyệt nội dung xã hội								| P0		 | SocialModerationAdminController, SocialModerationAdminService | `Reports`, `Users`, `AuditLogs`																			| `TC-ADM-018-01`							| Pending Design |
-| **FR-020** | Sảnh Đấu trường và chế độ chơi							| P1		 | GameCatalogController, GameCatalogService, GameSessionService | `GameSessions`, `GameProfiles`																			| `TC-GAME-020-01`							| Pending Design |
-| **FR-021** | Đấu bất đồng bộ			  								| P1		 | MatchmakingController, MatchmakingService, RatingService		 | `Matches`, `MatchPlayers`, `GameProfiles`, `GameSessions`												| `TC-GAME-021-01`, `TC-GAME-021-02`		| Pending Design |
-| **FR-022** | Xếp hạng, mùa giải và hồ sơ người chơi					| P1		 | LeaderboardController, ProfileService, LeaderboardService	 | `GameProfiles`, `LeaderboardEntries`, `Seasons`, `MatchPlayers`											| `TC-GAME-022-01`							| Pending Design |
-| **FR-023** | Karuta Kanji												| P1		 | KarutaGameEngine, GameSessionService							 | `GameSessions`, `Kanji`																					| `TC-GAME-023-01`							| Pending Design |
-| **FR-024** | Shiritori Kanji											| P1		 | ShiritoriGameEngine, GameSessionService						 | `GameSessions`, `Kanji`																					| `TC-GAME-024-01`							| Pending Design |
-| **FR-025** | Menko Kanji												| P2		 | MenkoGameEngine, GameSessionService							 | `GameSessions`, `Kanji`																					| `TC-GAME-025-01`							| Pending Design |
-| **FR-026** | Hanafuda Kanji											| P2		 | HanafudaGameEngine, GameSessionService						 | `GameSessions`, `Kanji`																					| `TC-GAME-026-01` 							| Pending Design |
-| **FR-027** | Kingyo-sukui Kanji										| P2		 | KingyoGameEngine, GameSessionService							 | `GameSessions`, `Kanji`																					| `TC-GAME-027-01` 							| Pending Design |
-| **FR-028** | Tobe! Geta												| P2		 | TobeGetaGameEngine, GameSessionService						 | `GameSessions`, `Kanji`																					| `TC-GAME-028-01` 							| Pending Design |
-| **FR-029** | Kendama Kanji Combo										| P2		 | KendamaGameEngine, GameSessionService						 | `GameSessions`, `Kanji`																					| `TC-GAME-029-01` 							| Pending Design |
-| **FR-030** | Kanji Boss Raid											| P1		 | RaidController, RaidService									 | `Bosses`, `BossRaidAttempts`, `GameSessions`																| `TC-GAME-030-01` 							| Pending Design |
-| **FR-031** | Vụ án Kanji												| P2		 | CaseController, CaseService, RoomCaseService					 | `Cases`, `CaseChapters`, `RoomCaseProgress`																| `TC-GAME-031-01` 							| Pending Design |
-| **FR-032** | Shadowing Voice Battle									| P2		 | ShadowingController, ShadowingScorer, RoomShadowingService	 | `ShadowingClips`, `ShadowingSubmissions`, `GameSessions`													| `TC-GAME-032-01` 							| Pending Design |
-| **FR-033** | Hồ sơ người chơi và cài đặt riêng tư xã hội				| P1		 | SocialSettingsController, ProfileService						 | `GameProfiles`, `SocialSettings`, `Users`																| `TC-SOC-033-01` 							| Pending Design |
-| **FR-034** | Kết bạn													| P1		 | FriendController, FriendService								 | `Friends`, `FriendRequests`, `BlockedUsers`																| `TC-SOC-034-01`, `TC-SOC-034-02`			| Pending Design |
-| **FR-035** | Nhắn tin riêng giữa bạn bè								| P1		 | MessagingController, MessagingService						 | `Conversations`, `Messages`																				| `TC-SOC-035-01` 							| Pending Design |
-| **FR-036** | Lời mời thi đấu 1 vs 1									| P1		 | GameInvitationController, InvitationService					 | `GameInvitations`, `Matches`, `MatchPlayers`																| `TC-SOC-036-01` 							| Pending Design |
-| **FR-037** | Phòng chơi nhiều người									| P2		 | RoomController, RoomService									 | `GameRooms`, `RoomPlayers`, `RoomQuickMessages`, `RoomCaseProgress`										| `TC-SOC-037-01`, `TC-SOC-037-02`			| Pending Design |
-| **FR-038** | Thông báo xã hội											| P1		 | NotificationController, NotificationService, PushDispatcherJob| `Notifications`, `UserDevices`																			| `TC-SOC-038-01` 							| Pending Design |
-| **FR-039** | An toàn người dùng: chặn, báo cáo và hạn chế				| P0		 | ModerationController, FriendService, ModerationService		 | `BlockedUsers`, `Reports`, `SocialSettings`																| `TC-SOC-039-01` 							| Pending Design |
+| **FR-001** | Đăng ký và đăng nhập tài khoản | P0 | `AuthController`, `AuthService`, `ITokenService` | `Users`, `UserRoles`, `RefreshTokens` | `TC-FR001-AC01`, `TC-FR001-AC02` | In Implementation |
+| **FR-002** | Kiểm tra trình độ đầu vào và chọn trình độ | P1 | `PlacementController`, `PlacementService` | `PlacementQuestions`, `PlacementOptions`, `PlacementAttempts`, `PlacementAttemptAnswers` | `TC-FR002-AC01`..`AC03` | Design Frozen (R1) |
+| **FR-003** | Ôn tập Kanji theo thuật toán SM-2 và đánh giá năng lực | P0 | `ReviewController`, `Sm2EngineService`, `ReviewQuality` | `UserKanjiProgress`, `ReviewLogs` | `TC-FR003-AC01`..`AC05` | In Implementation |
+| **FR-004** | Hàng đợi học hằng ngày và thống kê tiến độ | P0 | `QueueController`, `DailyQueueService` | `DailyQueues`, `UserKanjiProgress` | `TC-FR004-AC01`..`AC03` | Design Frozen (R1) |
+| **FR-005** | Học từ vựng có hình ảnh minh họa và giọng đọc chuẩn | P0 | `KanjiController`, `KanjiQueryService`, `FlashcardView` | `Kanji`, `KanjiReadings`, `KanjiMeanings`, `ExampleWords` | `TC-FR005-AC01`, `TC-FR005-AC02` | In Implementation |
+| **FR-006** | Duy trì chuỗi ngày học | P0 | `StreakService` | `UserStreaks` | `TC-FR006-AC01`..`AC03` | In Implementation |
+| **FR-007** | Hội thoại tình huống ngắn và giao tiếp tự do | P1 | `ChatController`, `RoleplayChatEngine` | `ChatScenarios`, `ChatSessions`, `ChatMessages` | `TC-FR007-AC01`..`AC03` | Design Frozen (R1) |
+| **FR-010** | Quản lý Nội dung Kanji và lịch sử phiên bản | P0 | `AdminKanjiController`, `AdminKanjiService`, `Importer` | `Kanji`, `KanjiReadings`, `KanjiMeanings`, `ExampleWords`, `KanjiRevisions`, `ContentSources`, `ImportBatches` | `TC-FR010-AC01`..`AC03` | Implemented |
+| **FR-011** | Quản lý tài khoản user và an toàn | P0 / P1 | `AdminUserController`, `AdminSeeder` | `Users`, `UserRoles`, `RefreshTokens` | `TC-FR011-AC01`..`AC03` | Design Frozen (R1) |
+| **FR-012** | Tiếp nhận và xử lý báo lỗi | P0 | `AdminFeedbackController`, `FeedbackService` | `Feedbacks` | `TC-FR012-AC01`, `TC-FR012-AC02` | Design Frozen (R1) |
+| **FR-013** | Truy vết thao tác quản trị | P0 | `AdminKanjiService` (`AddAuditLog`), `AdminAuditLogController` | `AuditLogs` | `TC-FR013-AC01`, `TC-FR013-AC02` | In Implementation |
+| **FR-014** | Quản lý Bài kiểm tra Đầu vào | P1 | `AdminPlacementController` | `PlacementQuestions`, `PlacementOptions` | `TC-FR014-AC01`, `TC-FR014-AC02` | Design Frozen (R1) |
+| **FR-015** | Báo cáo chỉ số và Analytics sản phẩm | P0 / P1 | `AnalyticsController`, `MetricsWorkerJob` | `DailyMetrics`, `ReviewLogs`, `UserKanjiProgress` | `TC-FR015-AC01`, `TC-FR015-AC02` | Design Frozen (R1) |
+| **FR-016** | Quản lý nội dung và cấu hình trò chơi					| P1		 | GameContentAdminController, GameContentAdminService			 | `GameModes`, `KanjiGroups`, `KanjiGroupItems`, `Bosses`, `CaseFiles`, `CaseChapters`, `ShadowingClips`   | `TC-FR016-AC01`.. | Planned (R2–R4) |
+| **FR-017** | Kiểm duyệt và chống gian lận trò chơi					| P1		 | GameModerationController, GameModerationService				 | `Reports`, `GameSessions`, `GameProfiles`, `AuditLogs`													| `TC-FR017-AC01`.. | Planned (R2–R4) |
+| **FR-018** | Kiểm duyệt nội dung xã hội								| P0		 | SocialModerationAdminController, SocialModerationAdminService | `Reports`, `Users`, `AuditLogs`																			| `TC-FR018-AC01`.. | Planned (R2–R4) |
+| **FR-020** | Sảnh Đấu trường và chế độ chơi							| P1		 | GameCatalogController, GameCatalogService, GameSessionService | `GameSessions`, `GameProfiles`																			| `TC-FR020-AC01`.. | Planned (R2–R4) |
+| **FR-021** | Đấu bất đồng bộ			  								| P1		 | MatchmakingController, MatchmakingService, RatingService		 | `Matches`, `MatchPlayers`, `GameProfiles`, `GameSessions`												| `TC-FR021-AC01`.. | Planned (R2–R4) |
+| **FR-022** | Xếp hạng, mùa giải và hồ sơ người chơi					| P1		 | LeaderboardController, ProfileService, LeaderboardService	 | `GameProfiles`, `LeaderboardEntries`, `Seasons`, `MatchPlayers`											| `TC-FR022-AC01`.. | Planned (R2–R4) |
+| **FR-023** | Karuta Kanji												| P1		 | KarutaGameEngine, GameSessionService							 | `GameSessions`, `Kanji`																					| `TC-FR023-AC01`.. | Planned (R2–R4) |
+| **FR-024** | Shiritori Kanji											| P1		 | ShiritoriGameEngine, GameSessionService						 | `GameSessions`, `Kanji`																					| `TC-FR024-AC01`.. | Planned (R2–R4) |
+| **FR-025** | Menko Kanji												| P2		 | MenkoGameEngine, GameSessionService							 | `GameSessions`, `Kanji`																					| `TC-FR025-AC01`.. | Planned (R2–R4) |
+| **FR-026** | Hanafuda Kanji											| P2		 | HanafudaGameEngine, GameSessionService						 | `GameSessions`, `Kanji`																					| `TC-FR026-AC01`.. | Planned (R2–R4) |
+| **FR-027** | Kingyo-sukui Kanji										| P2		 | KingyoGameEngine, GameSessionService							 | `GameSessions`, `Kanji`																					| `TC-FR027-AC01`.. | Planned (R2–R4) |
+| **FR-028** | Tobe! Geta												| P2		 | TobeGetaGameEngine, GameSessionService						 | `GameSessions`, `Kanji`																					| `TC-FR028-AC01`.. | Planned (R2–R4) |
+| **FR-029** | Kendama Kanji Combo										| P2		 | KendamaGameEngine, GameSessionService						 | `GameSessions`, `Kanji`																					| `TC-FR029-AC01`.. | Planned (R2–R4) |
+| **FR-030** | Kanji Boss Raid											| P1		 | RaidController, RaidService									 | `Bosses`, `BossRaidAttempts`, `GameSessions`																| `TC-FR030-AC01`.. | Planned (R2–R4) |
+| **FR-031** | Vụ án Kanji												| P2		 | CaseController, CaseService, RoomCaseService					 | `Cases`, `CaseChapters`, `RoomCaseProgress`																| `TC-FR031-AC01`.. | Planned (R2–R4) |
+| **FR-032** | Shadowing Voice Battle									| P2		 | ShadowingController, ShadowingScorer, RoomShadowingService	 | `ShadowingClips`, `ShadowingSubmissions`, `GameSessions`													| `TC-FR032-AC01`.. | Planned (R2–R4) |
+| **FR-033** | Hồ sơ người chơi và cài đặt riêng tư xã hội				| P1		 | SocialSettingsController, ProfileService						 | `GameProfiles`, `SocialSettings`, `Users`																| `TC-FR033-AC01`.. | Planned (R2–R4) |
+| **FR-034** | Kết bạn													| P1		 | FriendController, FriendService								 | `Friends`, `FriendRequests`, `BlockedUsers`																| `TC-FR034-AC01`.. | Planned (R2–R4) |
+| **FR-035** | Nhắn tin riêng giữa bạn bè								| P1		 | MessagingController, MessagingService						 | `Conversations`, `Messages`																				| `TC-FR035-AC01`.. | Planned (R2–R4) |
+| **FR-036** | Lời mời thi đấu 1 vs 1									| P1		 | GameInvitationController, InvitationService					 | `GameInvitations`, `Matches`, `MatchPlayers`																| `TC-FR036-AC01`.. | Planned (R2–R4) |
+| **FR-037** | Phòng chơi nhiều người									| P2		 | RoomController, RoomService									 | `GameRooms`, `RoomPlayers`, `RoomQuickMessages`, `RoomCaseProgress`										| `TC-FR037-AC01`.. | Planned (R2–R4) |
+| **FR-038** | Thông báo xã hội											| P1		 | NotificationController, NotificationService, PushDispatcherJob| `Notifications`, `UserDevices`																			| `TC-FR038-AC01`.. | Planned (R2–R4) |
+| **FR-039** | An toàn người dùng: chặn, báo cáo và hạn chế				| P0		 | ModerationController, FriendService, ModerationService		 | `BlockedUsers`, `Reports`, `SocialSettings`																| `TC-FR039-AC01`.. | Planned (R2–R4) |
 
 ## 3. Ma trận truy vết yêu cầu phi chức năng 
 
 | Mã NFR	  | Phân loại Yêu cầu			| Mục tiêu																		| Giải pháp kiến trúc													| Kiểm thử												| Trạng thái	 |
 |---|---|---|---|---|---|
-| **NFR-001** | Hiệu năng					| API Latency < 300ms,  App load < 1.5s											| Redis Caching, Asynchronous Query, DB Indexing						| k6 Load Testing, BenchmarkDotNet						| Pending Design |
-| **NFR-002** | Bảo mật						| Hash BCrypt/Argon2, JWT Bearer, RBAC Policies									| ASP.NET Core Identity, JWT Bearer Middleware, Policy-based Auth		| OWASP ZAP Scan, Unit Test Policies					| Pending Design |
-| **NFR-003** | Khả năng ngoại tuyến		| hàng đợi cục bộ, tự động đồng bộ khi có mạng									| SQLite, Offline Sync Queue Service									| Mobile Integration Test								| Pending Design |
-| **NFR-004** | Truy vết an ninh			| 100% thao tác Admin được lưu vết, Append-only DB								| AuditLog ActionFilter / Middleware, DB Constraint						| Integration Test Audit Interceptor					| Pending Design |
-| **NFR-005** | Trải nghiệm tự do			| Cho phép Skip Placement, không ép buộc luồng cứng								| Loose Coupling UI Flow, Optional API Parameters						| UX Functional Testing									| Pending Design |
-| **NFR-006** | Bảo mật & Chống gian lận	| Chống gian lận điểm số và event trò chơi real-time							| Server-side Game Engine Verification, GameSession Validation			| Unit Test Scoring Engine, Event Fuzzing				| Pending Design |
-| **NFR-007** | Hiệu năng trò chơi			| đọc bảng xếp hạng p95 <300ms, tạo ván p95 <500ms								| bảng LeaderboardEntries + index, Redis là tùy chọn					| k6 Leaderboard Concurrency Test						| Pending Design |
-| **NFR-008** | Quyền riêng tư				| Tuân thủ an toàn dữ liệu cá nhân & dữ liệu giọng nói							| Data Encryption at Rest/Transit, Privacy Filter, GDPR/JPPA Compliance | Privacy Audit Check, Static Security Scan				| Pending Design |
-| **NFR-009** | Chơi ngoại tuyến			| Hỗ trợ chơi Offline cho mini-games 1 người									| Local Question Generator Engine, SQLite Storage						| Mobile Offline Game Test								| Pending Design |
-| **NFR-010** | Hiệu năng mạng				| 95% tin nhắn hiển thị ≤3 giây khi cả hai online, API danh sách p95 <300ms		| WebSocket / SignalR Core Hub, FCM Push Notification Dispatcher		| SignalR Stress Testing, Push Delivery Test			| Pending Design |
-| **NFR-011** | An toàn nội dung			| Kiểm duyệt nội dung do người dùng tải lên/nhắn tin							| Auto-filtering Bad Words, Moderation Queue Service					| Content Abuse Test, Integration Test Safety Filter	| Pending Design |
-| **NFR-012** | Ghi công nguồn dữ liệu		| Màn hình Giới thiệu và ghi công + `ATTRIBUTION.md`							| TC-NFR-012 |
+| **NFR-001** | Hiệu năng					| API Latency < 300ms,  App load < 1.5s											| Redis Caching, Asynchronous Query, DB Indexing						| k6 Load Testing, BenchmarkDotNet						| Design Frozen (R1) |
+| **NFR-002** | Bảo mật | PBKDF2-HMAC-SHA512 (`210k` vòng, ADR-004), JWT Bearer, RBAC Policies | `IdentityPasswordHasher`, JWT Bearer Middleware, Policy-based Auth | `IdentityPasswordHasherTests`, `EndpointSecurityTests` | In Implementation |
+| **NFR-003** | Khả năng ngoại tuyến		| hàng đợi cục bộ, tự động đồng bộ khi có mạng									| SQLite, Offline Sync Queue Service									| Mobile Integration Test								| Design Frozen (R1) |
+| **NFR-004** | Truy vết an ninh			| 100% thao tác Admin được lưu vết, Append-only DB								| AuditLog ActionFilter / Middleware, DB Constraint						| Integration Test Audit Interceptor					| Design Frozen (R1) |
+| **NFR-005** | Trải nghiệm tự do			| Cho phép Skip Placement, không ép buộc luồng cứng								| Loose Coupling UI Flow, Optional API Parameters						| UX Functional Testing									| Design Frozen (R1) |
+| **NFR-006** | Bảo mật & Chống gian lận	| Chống gian lận điểm số và event trò chơi real-time							| Server-side Game Engine Verification, GameSession Validation			| Unit Test Scoring Engine, Event Fuzzing				| Planned (R2–R4) |
+| **NFR-007** | Hiệu năng trò chơi			| đọc bảng xếp hạng p95 <300ms, tạo ván p95 <500ms								| bảng LeaderboardEntries + index, Redis là tùy chọn					| k6 Leaderboard Concurrency Test						| Planned (R2–R4) |
+| **NFR-008** | Quyền riêng tư				| Tuân thủ an toàn dữ liệu cá nhân & dữ liệu giọng nói							| Data Encryption at Rest/Transit, Privacy Filter, GDPR/JPPA Compliance | Privacy Audit Check, Static Security Scan				| Planned (R2–R4) |
+| **NFR-009** | Chơi ngoại tuyến			| Hỗ trợ chơi Offline cho mini-games 1 người									| Local Question Generator Engine, SQLite Storage						| Mobile Offline Game Test								| Planned (R2–R4) |
+| **NFR-010** | Hiệu năng mạng				| 95% tin nhắn hiển thị ≤3 giây khi cả hai online, API danh sách p95 <300ms		| WebSocket / SignalR Core Hub, FCM Push Notification Dispatcher		| SignalR Stress Testing, Push Delivery Test			| Planned (R2–R4) |
+| **NFR-011** | An toàn nội dung			| Kiểm duyệt nội dung do người dùng tải lên/nhắn tin							| Auto-filtering Bad Words, Moderation Queue Service					| Content Abuse Test, Integration Test Safety Filter	| Planned (R2–R4) |
+| **NFR-012** | Ghi công nguồn dữ liệu | Màn hình Giới thiệu và ghi công + `data/ATTRIBUTION.md` | Static Markdown / Resource Attribution View | `TC-NFR012-AC01` | Design Frozen (R1) |
 
 
 ## 4. AC → Test Case
@@ -66,7 +66,7 @@
 | Mã yêu cầu | Mã AC | Nội dung rút gọn																												| Mã test dự kiến | Loại test | Trạng thái | Link bằng chứng |
 | :--- | :---: | :--- | :--- | :---: | :---: | :---: |
 | **FR-001** | AC-01 | Đăng nhập đúng Email & Mật khẩu trả về JWT Access Token hợp lệ và vào màn hình chính											| `TC-FR001-AC01` | Integration | Chưa viết | *G4* |
-| **FR-001** | AC-02 | Đăng nhập sai mật khẩu trả về mã lỗi `401 Unauthorized` kèm thông báo phù hợp												| `TC-FR001-AC02` | Integration | Chưa viết | *G4* |
+| **FR-001** | AC-02 | Đăng nhập sai mật khẩu trả về mã lỗi `401 Unauthorized` kèm thông báo phù hợp | `TC-FR001-AC02` | Unit / Integration | Đã viết (Unit) | `tests/Renmei.Application.Tests/Features/Auth/AuthServiceTests.cs` |
 | **FR-002** | AC-01 | Hoàn thành chuỗi câu hỏi Placement Test, hệ thống tính điểm và đề xuất JLPT Level tương ứng									| `TC-FR002-AC01` | Integration | Chưa viết | *G4* |
 | **FR-002** | AC-02 | Chọn "Bỏ qua / Bắt đầu từ đầu" thiết lập trình độ mặc định N5 và khởi tạo hàng đợi học N5									| `TC-FR002-AC02` | Integration | Chưa viết | *G4* |
 | **FR-002** | AC-03 | Chọn "Tôi đã biết trình độ của mình" và chọn cấp độ thì lưu trình độ và mở khóa Kanji tương ứng								| `TC-FR002-AC03` | Integration | Chưa viết | *G4* |
@@ -74,7 +74,7 @@
 | **FR-003** | AC-02 | Kanji chọn "Quên" `Rating < 3` reset `Interval` về 1 ngày và đưa lại vào hàng đợi cùng ngày									| `TC-FR003-AC02` | Unit | Chưa viết | *G4* |
 | **FR-003** | AC-03 | Hoàn thành 1 lượt chấm điểm ghi đúng 1 dòng vào `ReviewLogs` `Rating`, `Interval`, `EaseFactor`, `TimeTakenMs`				| `TC-FR003-AC03` | Integration | Chưa viết | *G4* |
 | **FR-003** | AC-04 | Kanji có `Interval >= 21` ngày và chuỗi Nhớ liên tục `>= 3` lần được gắn trạng thái `Mastered`								| `TC-FR003-AC04` | Unit | Chưa viết | *G4* |
-| **FR-003** | AC-05 | Bài ôn trễ N ngày vẫn bấm "Nhớ" `Rating >= 3` tính `Interval` tiếp theo theo `Interval` cũ + N × `EaseFactor`				| `TC-FR003-AC05` | Unit | Chưa viết | *G4* |
+| **FR-003** | AC-05 | Bài ôn trễ N ngày vẫn bấm "Nhớ" `Rating >= 3` tính `Interval` tiếp theo theo (`Interval` cũ + N) × `EaseFactor`				| `TC-FR003-AC05` | Unit | Chưa viết | *G4* |
 | **FR-004** | AC-01 | Màn hình chính hiển thị chính xác `NewCardsCount` và `ReviewCardsCount` theo mục tiêu ngày của người dùng					| `TC-FR004-AC01` | Integration | Chưa viết | *G4* |
 | **FR-004** | AC-02 | Hoàn thành 1 thẻ học/ôn tập thì số thẻ hàng đợi ngày giảm đi 1 và thanh tiến độ mục tiêu cập nhật							| `TC-FR004-AC02` | UI | Chưa viết | *G4* |
 | **FR-004** | AC-03 | Sang ngày mới nạp hàng đợi theo thứ tự: Quên/quá hạn ngày cũ → Ôn đúng hạn hôm nay → Từ mới theo hạn mức						| `TC-FR004-AC03` | Unit | Chưa viết | *G4* |
@@ -86,15 +86,15 @@
 | **FR-007** | AC-01 | Chuyển sang "Luyện tập Giao tiếp" mở màn hình nhắn tin theo kịch bản tình huống có từ vựng vừa học							| `TC-FR007-AC01` | UI | Chưa viết | *G4* |
 | **FR-007** | AC-02 | Nhập hoặc nói câu phản hồi ngẫu nhiên được phân tích ngữ pháp, phản hồi ngữ cảnh và gợi ý diễn đạt chuẩn						| `TC-FR007-AC02` | Integration | Chưa viết | *G4* |
 | **FR-007** | AC-03 | Màn hình hội thoại có nút "Bỏ qua / Hoàn thành bài" để kết thúc bài học mà không bắt buộc chat								| `TC-FR007-AC03` | UI | Chưa viết | *G4* |
-| **FR-010** | AC-01 | Admin nhập thông tin Kanji và bấm "Lưu" tạo mới hoặc cập nhật Kanji ở trạng thái `Draft`										| `TC-FR010-AC01` | Integration | Chưa viết | *G4* |
-| **FR-010** | AC-02 | Kanji trạng thái `InReview` được Admin bấm "Publish" chuyển sang `Published` và hiển thị cho người học						| `TC-FR010-AC02` | Integration | Chưa viết | *G4* |
-| **FR-010** | AC-03 | Cập nhật Kanji đã `Published` tự động lưu bản chụp JSON hiện tại vào `KanjiRevisions` kèm `Version` tăng tiến				| `TC-FR010-AC03` | Integration | Chưa viết | *G4* |
+| **FR-010** | AC-01 | Admin nhập thông tin Kanji và bấm "Lưu" tạo mới hoặc cập nhật Kanji ở trạng thái `Draft` | `TC-FR010-AC01` | Unit / Integration | Đã viết | `tests/Renmei.Application.Tests/Features/Kanji/AdminKanjiServiceTests.cs` |
+| **FR-010** | AC-02 | Kanji trạng thái `InReview` được Admin bấm "Publish" chuyển sang `Published` và hiển thị cho người học | `TC-FR010-AC02` | Unit / Integration | Đã viết | `tests/Renmei.Application.Tests/Features/Kanji/AdminKanjiServiceTests.cs` |
+| **FR-010** | AC-03 | Cập nhật Kanji đã `Published` tự động lưu bản chụp JSON hiện tại vào `KanjiRevisions` kèm `Version` tăng tiến | `TC-FR010-AC03` | Unit / Integration | Đã viết | `tests/Renmei.Application.Tests/Features/Kanji/AdminKanjiServiceTests.cs` |
 | **FR-011** | AC-01 | Admin khóa tài khoản vi phạm chuyển `Status` sang `Locked` và thu hồi toàn bộ Refresh Token active							| `TC-FR011-AC01` | Integration | Chưa viết | *G4* |
 | **FR-011** | AC-02 | Admin gán vai trò `Editor` hoặc `Admin` cập nhật `UserRoles` và áp dụng policy ở lần cấp Token tiếp theo						| `TC-FR011-AC02` | Integration | Chưa viết | *G4* |
 | **FR-011** | AC-03 | Admin tự khóa, tự xóa hoặc tự hạ quyền Admin của chính mình bị hệ thống từ chối và báo lỗi nghiệp vụ							| `TC-FR011-AC03` | Integration | Chưa viết | *G4* |
 | **FR-012** | AC-01 | Admin xem danh sách Feedback hỗ trợ lọc theo loại `ContentError`, `Bug`, `Suggestion`, trạng thái và liên kết Kanji			| `TC-FR012-AC01` | Integration | Chưa viết | *G4* |
 | **FR-012** | AC-02 | Admin nhập `AdminNote` và chuyển Feedback sang `Resolved`/`Rejected` lưu `ResolvedBy` và thời gian cập nhật					| `TC-FR012-AC02` | Integration | Chưa viết | *G4* |
-| **FR-013** | AC-01 | Mọi thao tác Create/Update/Delete/Publish/Lock thành công của Admin tự động ghi 1 dòng vào `AuditLogs`						| `TC-FR013-AC01` | Integration | Chưa viết | *G4* |
+| **FR-013** | AC-01 | Mọi thao tác Create/Update/Archive/Publish/Lock thành công của Admin tự động ghi 1 dòng vào `AuditLogs` | `TC-FR013-AC01` | Unit / Integration | Đã viết (Kanji) | `tests/Renmei.Application.Tests/Features/Kanji/AdminKanjiServiceTests.cs` |
 | **FR-013** | AC-02 | API hệ thống không cung cấp bất kỳ endpoint nào hỗ trợ sửa `PUT`/`PATCH` hoặc xóa `DELETE` `AuditLogs`						| `TC-FR013-AC02` | Integration | Chưa viết | *G4* |
 | **FR-014** | AC-01 | Admin tạo câu hỏi Placement với 1 đáp án `IsCorrect` lưu vào `PlacementQuestions` và `PlacementOptions`						| `TC-FR014-AC01` | Integration | Chưa viết | *G4* |
 | **FR-014** | AC-02 | Tắt câu hỏi `IsActive = false` làm số câu active của cấp độ xuống dưới mức tối thiểu bị ngăn chặn và báo lỗi					| `TC-FR014-AC02` | Integration | Chưa viết | *G4* |
@@ -194,7 +194,7 @@
 | **NFR-001** | NFR-001.1 | Thời gian phản hồi API đọc/truy vấn đạt p95 `< 300ms` trong điều kiện tải bình thường									| `TC-NFR001-AC01` | Phi chức năng | Chưa viết | *G4* |
 | **NFR-001** | NFR-001.2 | Thời gian xử lý chấm điểm SM-2 và ghi nhận tiến độ không quá `500ms`													| `TC-NFR001-AC02` | Phi chức năng | Chưa viết | *G4* |
 | **NFR-001** | NFR-001.3 | Thời gian tải trang màn hình chính trên ứng dụng Mobile không quá `1.5 giây`											| `TC-NFR001-AC03` | Phi chức năng | Chưa viết | *G4* |
-| **NFR-002** | NFR-002.1 | Mật khẩu người dùng bắt buộc mã hóa bằng thuật toán băm an toàn trước khi lưu DB, không lưu plain text					| `TC-NFR002-AC01` | Phi chức năng | Chưa viết | *G4* |
+| **NFR-002** | NFR-002.1 | Mật khẩu người dùng bắt buộc mã hóa bằng thuật toán băm an toàn trước khi lưu DB, không lưu plain text | `TC-NFR002-AC01` | Unit | Đã viết | `tests/Renmei.Infrastructure.Tests/Security/IdentityPasswordHasherTests.cs` |
 | **NFR-002** | NFR-002.2 | Xác thực API dùng JWT Bearer Token thời hạn ngắn, Refresh Token lưu băm `token_hash` và thu hồi khi khóa tài khoản		| `TC-NFR002-AC02` | Phi chức năng | Chưa viết | *G4* |
 | **NFR-002** | NFR-002.3 | Các endpoint `/api/v1/admin/...` bắt buộc kiểm tra Policy `EditorOrAdmin` hoặc `AdminOnly`, trả về `403 Forbidden` nếu trái phép | `TC-NFR002-AC03` | Phi chức năng | Chưa viết | *G4* |
 | **NFR-003** | NFR-003.1 | Ứng dụng Mobile lưu bộ đệm hàng đợi bài học trong ngày vào CSDL cục bộ để học offline									| `TC-NFR003-AC01` | Phi chức năng | Chưa viết | *G4* |

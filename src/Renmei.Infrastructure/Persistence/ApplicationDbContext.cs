@@ -2,8 +2,8 @@ using Microsoft.EntityFrameworkCore;
 using Renmei.Application.Abstractions;
 using Renmei.Domain.Auditing;
 using Renmei.Domain.Content;
-using Renmei.Domain.Users;
 using Renmei.Domain.Learning;
+using Renmei.Domain.Users;
 
 namespace Renmei.Infrastructure.Persistence;
 
@@ -21,6 +21,7 @@ public sealed class ApplicationDbContext(DbContextOptions<ApplicationDbContext> 
     public DbSet<KanjiReading> KanjiReadings => Set<KanjiReading>();
     public DbSet<KanjiMeaning> KanjiMeanings => Set<KanjiMeaning>();
     public DbSet<ExampleWord> ExampleWords => Set<ExampleWord>();
+    public DbSet<KanjiRevision> KanjiRevisions => Set<KanjiRevision>();
     public DbSet<AuditLog> AuditLogs => Set<AuditLog>();
 
     public DbSet<UserKanjiProgress> UserKanjiProgress => Set<UserKanjiProgress>();
@@ -33,8 +34,29 @@ public sealed class ApplicationDbContext(DbContextOptions<ApplicationDbContext> 
         base.OnModelCreating(modelBuilder);
     }
 
+    public async Task<TResult> ExecuteInTransactionAsync<TResult>(
+        Func<CancellationToken, Task<TResult>> operation,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(operation);
+
+        if (!Database.IsRelational())
+        {
+            return await operation(cancellationToken);
+        }
+
+        var strategy = Database.CreateExecutionStrategy();
+        return await strategy.ExecuteAsync(async ct =>
+        {
+            await using var tx = await Database.BeginTransactionAsync(ct);
+            var result = await operation(ct);
+            await tx.CommitAsync(ct);
+            return result;
+        }, cancellationToken);
+    }
+
     public void SetOriginalRowVersion<TEntity>(TEntity entity, byte[] rowVersion) where TEntity : class
-    => Entry(entity).Property("RowVersion").OriginalValue = rowVersion;
+        => Entry(entity).Property("RowVersion").OriginalValue = rowVersion;
 
     public void MarkAsModified<TEntity>(TEntity entity) where TEntity : class
         => Entry(entity).State = EntityState.Modified;

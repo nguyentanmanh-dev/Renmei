@@ -7,7 +7,7 @@ public record ContentSource(
     string License,
     string LicenseUrl,
     string AttributionText,
-    string LicenseCheckedAt
+    string LicenseCheckedAt,
     string Url = ""
 );
 
@@ -16,10 +16,10 @@ public class RawKanjiRecord
     public string Character { get; set; } = string.Empty;
     public int? JlptLevel { get; set; }
     public string HanViet { get; set; } = string.Empty;
-    public List<string> MeaningsVi { get; set; } = new();
-    public List<string> Onyomi { get; set; } = new();
-    public List<string> Kunyomi { get; set; } = new();
-    public List<string> Examples { get; set; } = new();
+    public List<string> MeaningsVi { get; set; } = [];
+    public List<string> Onyomi { get; set; } = [];
+    public List<string> Kunyomi { get; set; } = [];
+    public List<string> Examples { get; set; } = [];
     public string SourceId { get; set; } = string.Empty;
     public string SourceRef { get; set; } = string.Empty;
 }
@@ -28,8 +28,8 @@ public class ProcessedKanjiResult
 {
     public string Character { get; set; } = string.Empty;
     public int Level { get; set; }
-    public string Status { get; set; } = "Rejected"; 
-    public List<string> Issues { get; set; } = new();
+    public string Status { get; set; } = "Rejected";
+    public List<string> Issues { get; set; } = [];
 }
 
 public class ImportReportSummary
@@ -39,6 +39,6 @@ public class ImportReportSummary
     public int InsertedRows { get; set; }
     public int SkippedDuplicates { get; set; }
     public int RejectedRows { get; set; }
-    public Dictionary<string, int> StatusCounts { get; set; } = new();
-    public List<ProcessedKanjiResult> Details { get; set; } = new();
+    public Dictionary<string, int> StatusCounts { get; set; } = [];
+    public List<ProcessedKanjiResult> Details { get; set; } = [];
 }

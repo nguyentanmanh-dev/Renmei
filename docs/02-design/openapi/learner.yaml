@@ -105,6 +105,8 @@ paths:
         '429': *id002
         '401': &id003
           $ref: '#/components/responses/Unauthorized'
+        '403': &id005
+          $ref: '#/components/responses/Forbidden'
       security: []
   /auth/refresh:
     post:
@@ -151,8 +153,7 @@ paths:
           description: Thành công, không có nội dung
         '400': *id001
         '401': *id003
-        '403': &id005
-          $ref: '#/components/responses/Forbidden'
+        '403': *id005
         '404': &id004
           $ref: '#/components/responses/NotFound'
         '429': *id002
@@ -2811,8 +2812,11 @@ components:
         character: *id008
         jlptLevel: *id006
         hanViet:
-type: string
-  example: "bách; bá"
+          type: array
+          items: *id008
+          example:
+          - bách
+          - bá
     KanjiDetail:
       type: object
       properties:

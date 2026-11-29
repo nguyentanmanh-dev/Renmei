@@ -28,7 +28,7 @@ Các thông số kỹ thuật được chốt:
 5. **Lưu trữ trên Client:** Ứng dụng di động .NET MAUI sử dụng `SecureStorage` của thiết bị để lưu trữ cặp Token.
 
 Sử dụng `PasswordHasher<object>` của `Microsoft.AspNetCore.Identity` PBKDF2-HMAC-SHA512, muối ngẫu nhiên 128-bit, định dạng V3 có tiền tố phiên bản phía sau abstraction `IPasswordHasher` ở tầng `Application`.
-- Số vòng lặp đọc từ cấu hình `Security:PasswordHashing:IterationCount`, tốc độ trung bình `<điền ms đã đo>` ms/lần trên môi trường phát triển.
+- Số vòng lặp đọc từ cấu hình `Security:PasswordHashing:IterationCount` (`210000`), tốc độ trung bình `~127` ms/lần trên môi trường phát triển.
 - Khi `Verify` trả về `PasswordCheck.SuccessRehashNeeded`, `AuthService.AuthenticateAsync` tự động băm lại mật khẩu với `IterationCount` mới ngay tại lần đăng nhập thành công.
 
 Quyết định về Access Token JWT và Refresh Token

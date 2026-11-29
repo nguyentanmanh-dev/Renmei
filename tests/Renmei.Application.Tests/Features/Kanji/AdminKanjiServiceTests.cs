@@ -12,7 +12,7 @@ public sealed class AdminKanjiServiceTests
     private static async Task<ContentSource> SeedDefaultSourceAsync(TestDb db)
     {
         await using var seed = db.NewContext();
-        var src = new ContentSource("Tự biên soạn", "CC-BY-4.0", "Renmei Team", null);
+        var src = new ContentSource(AdminKanjiService.DefaultSourceName, "CC-BY-4.0", null, "Renmei Team");
         seed.ContentSources.Add(src);
         await seed.SaveChangesAsync();
         return src;
@@ -23,7 +23,7 @@ public sealed class AdminKanjiServiceTests
         int jlptLevel = 5,
         string? mnemonic = "Đứa trẻ dưới mái nhà đang học bài",
         string? imageUrl = null,
-        string? gifUrl = null,
+        string? animationUrl = null,
         string? audioUrl = null,
         int? sourceId = null) => new(
         Character: character,
@@ -32,31 +32,51 @@ public sealed class AdminKanjiServiceTests
         Radical: "子",
         MnemonicVi: mnemonic,
         MnemonicImageUrl: imageUrl,
-        StrokeOrderGifUrl: gifUrl,
+        StrokeOrderAnimationUrl: animationUrl,
         AudioUrl: audioUrl,
         SourceId: sourceId,
         Readings: [new SaveReadingRequest(ReadingType.On, "ガク", "gaku")],
         Meanings: [new SaveMeaningRequest("vi", MeaningType.HanViet, "học", 0)],
-        ExampleWords: [new SaveExampleWordRequest("学生", "がくせい", "học sinh", null)]);
+        ExampleWords: [new SaveExampleWordRequest("学生", "がくせい", "học sinh", "私は学生です。")]);
 
     [Fact]
     [Trait("Requirement", "FR-010")]
-    public async Task CreateAsync_creates_draft_with_children_and_default_source()
+    [Trait("Requirement", "FR-013")]
+    public async Task CreateAsync_creates_draft_preserves_language_and_sentenceJa_and_records_audit_log()
     {
         var db = new TestDb();
         var src = await SeedDefaultSourceAsync(db);
 
+        var req = SampleRequest() with
+        {
+            Meanings =
+            [
+                new SaveMeaningRequest("vi", MeaningType.HanViet, "học", 0),
+                new SaveMeaningRequest("en", MeaningType.Meaning, "study; learning", 1)
+            ]
+        };
+
         await using var ctx = db.NewContext();
         var sut = new AdminKanjiService(ctx, new StubCurrentUser());
-        var res = await sut.CreateAsync(SampleRequest(), CancellationToken.None);
+        var res = await sut.CreateAsync(req, CancellationToken.None);
 
         Assert.True(res.IsSuccess);
         Assert.NotNull(res.Value);
         Assert.Equal(KanjiStatus.Draft, res.Value.Status);
+        Assert.Equal(1, res.Value.Version);
         Assert.Equal(src.Id, res.Value.SourceId);
         Assert.Single(res.Value.Readings);
-        Assert.Single(res.Value.Meanings);
+        Assert.Equal(2, res.Value.Meanings.Count);
+        Assert.Contains(res.Value.Meanings, m => m.Language == "en" && m.Text == "study; learning");
         Assert.Single(res.Value.ExampleWords);
+        Assert.Equal("私は学生です。", res.Value.ExampleWords[0].SentenceJa);
+
+        await using var auditCtx = db.NewContext();
+        var audit = await auditCtx.AuditLogs.SingleAsync();
+        Assert.Equal("CREATE_KANJI", audit.Action);
+        Assert.Equal("Kanji", audit.EntityType);
+        Assert.Equal(res.Value.Id.ToString(), audit.EntityId);
+        Assert.Equal(StubCurrentUser.FixedUserId, audit.ActorUserId);
     }
 
     [Fact]
@@ -121,7 +141,7 @@ public sealed class AdminKanjiServiceTests
         var badRequests = new[]
         {
             SampleRequest(imageUrl: "javascript:alert(1)"),
-            SampleRequest(gifUrl: "data:text/html;base64,PHNjcmlwdD4="),
+            SampleRequest(animationUrl: "data:text/html;base64,PHNjcmlwdD4="),
             SampleRequest(audioUrl: overlongUrl)
         };
 
@@ -180,7 +200,7 @@ public sealed class AdminKanjiServiceTests
             {
                 Readings = [new SaveReadingRequest(ReadingType.Kun, "まな.ぶ", "manabu")],
                 Meanings = [new SaveMeaningRequest("vi", MeaningType.Meaning, "học tập", 0)],
-                ExampleWords = [new SaveExampleWordRequest("学校", "がっこう", "trường học", null)]
+                ExampleWords = [new SaveExampleWordRequest("学校", "がっこう", "trường học", "学校へ行く。")]
             };
 
             var res = await new AdminKanjiService(updateCtx, new StubCurrentUser())
@@ -194,6 +214,7 @@ public sealed class AdminKanjiServiceTests
 
         Assert.NotNull(reloaded);
         Assert.Equal(4, reloaded.JlptLevel);
+        Assert.Equal(1, reloaded.Version);
         Assert.Equal("Đã cập nhật", reloaded.MnemonicVi);
         Assert.Single(reloaded.Readings);
         Assert.Equal("まな.ぶ", reloaded.Readings[0].Kana);
@@ -201,6 +222,7 @@ public sealed class AdminKanjiServiceTests
         Assert.Equal("học tập", reloaded.Meanings[0].Text);
         Assert.Single(reloaded.ExampleWords);
         Assert.Equal("学校", reloaded.ExampleWords[0].Word);
+        Assert.Equal("学校へ行く。", reloaded.ExampleWords[0].SentenceJa);
     }
 
     [Fact]
@@ -229,11 +251,71 @@ public sealed class AdminKanjiServiceTests
         Assert.NotEqual("ĐÃ SỬA", (await check.Kanji.AsNoTracking().SingleAsync()).MnemonicVi);
     }
 
-    [Theory]
+    [Fact]
     [Trait("Requirement", "FR-010")]
-    [InlineData(KanjiStatus.Published)]
-    [InlineData(KanjiStatus.Archived)]
-    public async Task UpdateAsync_returns_NotEditable_when_kanji_is_published_or_archived(KanjiStatus lockedStatus)
+    public async Task SubmitReview_Publish_and_UpdatePublished_saves_revision_snapshot_and_increments_version()
+    {
+        var db = new TestDb();
+        await SeedDefaultSourceAsync(db);
+
+        int id;
+        byte[] version = [1, 2, 3, 4, 5, 6, 7, 8];
+
+        await using (var createCtx = db.NewContext())
+        {
+            var created = await new AdminKanjiService(createCtx, new StubCurrentUser())
+                .CreateAsync(SampleRequest("月", mnemonic: "Phiên bản 1"), CancellationToken.None);
+            id = created.Value!.Id;
+        }
+
+        await using (var vCtx = db.NewContext())
+        {
+            var entity = await vCtx.Kanji.SingleAsync(k => k.Id == id);
+            entity.SetRowVersion(version);
+            await vCtx.SaveChangesAsync();
+        }
+
+        await using (var submitCtx = db.NewContext())
+        {
+            var submitRes = await new AdminKanjiService(submitCtx, new StubCurrentUser())
+                .SubmitReviewAsync(id, version, CancellationToken.None);
+            Assert.True(submitRes.IsSuccess);
+            Assert.Equal(KanjiStatus.InReview, submitRes.Value!.Status);
+        }
+
+        await using (var pubCtx = db.NewContext())
+        {
+            var pubRes = await new AdminKanjiService(pubCtx, new StubCurrentUser())
+                .PublishAsync(id, version, CancellationToken.None);
+            Assert.True(pubRes.IsSuccess);
+            Assert.Equal(KanjiStatus.Published, pubRes.Value!.Status);
+            Assert.Equal(1, pubRes.Value.Version);
+        }
+
+        await using (var editPubCtx = db.NewContext())
+        {
+            var updateRes = await new AdminKanjiService(editPubCtx, new StubCurrentUser())
+                .UpdateAsync(id, version, SampleRequest("月", mnemonic: "Phiên bản 2"), CancellationToken.None);
+
+            Assert.True(updateRes.IsSuccess);
+            Assert.Equal(KanjiStatus.Published, updateRes.Value!.Status);
+            Assert.Equal(2, updateRes.Value.Version);
+            Assert.Equal("Phiên bản 2", updateRes.Value.MnemonicVi);
+        }
+
+        await using var revCtx = db.NewContext();
+        var revisions = await new AdminKanjiService(revCtx, new StubCurrentUser())
+            .ListRevisionsAsync(id, CancellationToken.None);
+
+        Assert.NotNull(revisions);
+        Assert.Single(revisions);
+        Assert.Equal(1, revisions[0].Version);
+        Assert.Contains("Phiên bản 1", revisions[0].ContentJson);
+    }
+
+    [Fact]
+    [Trait("Requirement", "FR-010")]
+    public async Task UpdateAsync_returns_NotEditable_when_kanji_is_archived()
     {
         var db = new TestDb();
         await SeedDefaultSourceAsync(db);
@@ -242,7 +324,7 @@ public sealed class AdminKanjiServiceTests
         byte[] version = [1, 2, 3, 4, 5, 6, 7, 8];
         await using (var seed = db.NewContext())
         {
-            var k = KanjiBuilder.Create("日", status: lockedStatus);
+            var k = KanjiBuilder.Create("日", status: KanjiStatus.Archived);
             k.SetRowVersion(version);
             seed.Kanji.Add(k);
             await seed.SaveChangesAsync();
@@ -349,7 +431,7 @@ public sealed class AdminKanjiServiceTests
         await using (var seed = db.NewContext())
         {
             var withMedia = KanjiBuilder.Create("学", level: 5, status: KanjiStatus.Draft);
-            withMedia.UpdateContent(5, 8, "子", null, "https://cdn.renmei.vn/img.png", null, "https://cdn.renmei.vn/a.mp3", 1, null);
+            withMedia.UpdateContent(5, 8, "子", null, "https://cdn.renmei.vn/img.webp", null, "https://cdn.renmei.vn/a.mp3", 1, null);
 
             var withoutMedia = KanjiBuilder.Create("日", level: 5, status: KanjiStatus.Draft);
 

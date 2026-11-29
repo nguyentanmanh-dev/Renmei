@@ -5,7 +5,7 @@ using Renmei.Application.Features.Kanji;
 namespace Renmei.WebApi.Controllers;
 
 [ApiController]
-[Route("api/kanji")]
+[Route("api/v1/kanji")]
 public sealed class KanjiController(IKanjiQueryService service) : ControllerBase
 {
     [HttpGet(Name = "listKanji")]

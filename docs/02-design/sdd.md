@@ -1,32 +1,39 @@
-﻿    # SDD: Software Design Document
+﻿# SDD: Software Design Document
 
-| Phiên bản : 1.0 | Ngày : 02-11-2026 | Trạng thái : Frozen | Cổng : R1-G2 | Người duyệt : Nguyễn Tấn Mạnh |
+| Phiên bản : 1.1 | Ngày : 28-11-2026 | Trạng thái : Frozen (Updated via CR-003..CR-006) | Cổng : R1-G2 | Người duyệt : Nguyễn Tấn Mạnh |
 
-### ERD Diagram
+## 1. Sơ đồ ERD tổng thể
 
 ![Renmei Database ERD Schema](./erd.svg)
 
+## 2. Danh sách các phân hệ bảng CSDL (Release 1)
 
-### Danh sách các phân hệ bảng CSDL
-1. **Phân hệ Core Learning:**
-   - **Xác thực và quản lý người dùng:** `users`, `roles`, `user_roles`, `refresh_tokens`, `user_streaks`
-   - **Nội dung Kanji và Media:** `kanji`, `kanji_media`
-   - **Tiến độ SM-2 và học tập:** `user_kanji_progress`, `review_logs`, `daily_queues`
-   - **Đánh giá và chat:** `placement_questions`, `placement_options`, `chat_scenarios`
+### 2.1. Các bảng đã hiện thực bằng EF Core Migrations (`PascalCase`, chuẩn 3NF theo `CR-003`..`CR-006`)
+1. **Xác thực, Phân quyền & Chuỗi ngày học:**
+   - `Users`, `Roles`, `UserRoles`, `RefreshTokens` (kèm `TokenFamilyId` xoay vòng), `UserTokens`, `UserStreaks`.
+2. **Nội dung Kanji, Nguồn dữ liệu & Phiên bản (`FR-005`, `FR-010`):**
+   - `ContentSources`, `ImportBatches`, `Kanji` (chứa trực tiếp `MnemonicImageUrl`, `StrokeOrderAnimationUrl`, `AudioUrl`, `Version`, `RowVersion`), `KanjiReadings`, `KanjiMeanings` (hỗ trợ `vi`/`en`), `ExampleWords` (kèm `SentenceJa`), `KanjiRevisions`.
+3. **Tiến độ SM-2 & Kiểm toán quản trị (`FR-003`, `FR-013`):**
+   - `UserKanjiProgress`, `ReviewLogs`, `AuditLogs`.
 
-2. **Phân hệ Admin System:**
-   - **Truy vết:** `audit_logs`
-   - **Quản lý phiên bản:** `kanji_revisions`
-   - **Tiếp nhận báo lỗi:** `feedbacks`
-   - **Báo cáo và analytics:** `daily_metrics`
+### 2.2. Các bảng dự kiến cài đặt ở các tuần kế tiếp của R1
+- **Hàng đợi ngày (`FR-004`):** `DailyQueues`.
+- **Kiểm tra đầu vào (`FR-002`, `FR-014`):** `PlacementQuestions`, `PlacementOptions`, `PlacementAttempts`, `PlacementAttemptAnswers`.
+- **Hội thoại tình huống (`FR-007`):** `ChatScenarios`, `ChatSessions`, `ChatMessages`.
+- **Phản hồi & Chỉ số (`FR-012`, `FR-015`):** `Feedbacks`, `DailyMetrics`.
 
-### Sm2EngineService
-- **Input:** `kanji_id`, `rating` kiểu int từ 0->5, `time_taken_ms` kiểu int.
+## 3. Thiết kế `Sm2EngineService` (`ADR-005`, `ADR-007`)
+- **Input:** `kanjiId` (`int`), `clientEventId` (`Guid`), `rating` (`int` từ `0..5`), `timeTakenMs` (`int?`).
 - **Processing Logic:**
-  - Tiếp nhận `rating` từ API. Ánh xạ từ UI: `Again = 1`, `Hard = 3`, `Good = 4`, `Easy = 5`.
-  - Kiểm tra điều kiện:
-    - Nếu `rating >= 3`: Đánh dấu thành công. Cập nhật `repetitions = repetitions + 1`. Tính `interval` mới theo công thức Interval(n) = [Interval(n-1) + N] x EF Cập nhật trạng thái thẻ sang `Learning`, `Review` hoặc `Mastered`.
-    - Nếu `rating < 3`: Đánh dấu Quên. Reset `repetitions = 0`, `interval = 1`.
-    - Cập nhật hệ số dễ EF' = EF + (0.15 - (5 - q) x (0.08 + (5 - q) x 0.02))$, giới hạn EF >= 1.3.
-  - Lưu bản ghi lịch sử vào `ReviewLogs` chứa `rating` và `time_taken_ms`.
-
+  - Tiếp nhận `rating` từ API. Ánh xạ 4 nút bấm UI: `ButtonForgot = 1`, `ButtonHard = 3`, `ButtonGood = 4`, `ButtonEasy = 5`.
+  - Kiểm tra điều kiện (`ReviewQuality.IsRecall(rating)` <=> `rating >= 3`):
+    - **Nếu `rating >= 3` (Nhớ):** Tăng `Repetitions = Repetitions + 1`.
+      - Lần đúng 1: `IntervalDays = 1`.
+      - Lần đúng 2: `IntervalDays = 6`.
+      - Lần đúng > 2 (kể cả ôn trễ `N >= 0` ngày): `IntervalDays = round((IntervalDays + N) * EaseFactor)`.
+      - Cập nhật trạng thái sang `Mastered` khi `IntervalDays >= 21` và `Repetitions >= 3`, ngược lại là `Learning` / `Review`.
+    - **Nếu `rating < 3` (Quên):** Tăng `LapseCount`, reset `Repetitions = 0`, `IntervalDays = 1`, trạng thái `Learning`.
+  - Cập nhật hệ số dễ theo công thức chuẩn SM-2:
+    `EF' = max(1.3, EF + (0.1 - (5 - q) * (0.08 + (5 - q) * 0.02)))`
+    *(trong đó: `q = 5` tăng `+0.10`, `q = 4` giữ nguyên `0.00`, `q = 3` giảm `-0.14`)*.
+  - Ghi đúng 1 bản ghi bất biến vào `ReviewLogs` (chống trùng qua `ClientEventId`).

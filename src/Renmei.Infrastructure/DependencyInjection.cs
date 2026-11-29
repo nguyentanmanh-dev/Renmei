@@ -2,13 +2,13 @@ using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection.Extensions;
 using Renmei.Application.Abstractions;
+using Renmei.Application.Features.Auth;
+using Renmei.Infrastructure.Auth;
 using Renmei.Infrastructure.Persistence;
 using Renmei.Infrastructure.Security;
 using Renmei.Infrastructure.Seeding;
-using Renmei.Infrastructure.Time;
-using Renmei.Infrastructure.Auth;
-using Renmei.Application.Features.Auth;
 
 namespace Renmei.Infrastructure;
 
@@ -31,7 +31,7 @@ public static class DependencyInjection
 
         services.AddSingleton<Application.Abstractions.IPasswordHasher, IdentityPasswordHasher>();
         services.AddScoped<IDataSeeder, AdminSeeder>();
-        services.AddSingleton<IClock, SystemClock>();
+        services.TryAddSingleton(TimeProvider.System);
 
         services.AddOptions<Renmei.Application.Features.Auth.TokenOptions>().Bind(configuration.GetSection("Auth:Tokens"));
         services.AddOptions<JwtOptions>()

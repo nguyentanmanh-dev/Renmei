@@ -9,7 +9,12 @@ public sealed class KanjiConfiguration : IEntityTypeConfiguration<Kanji>
 {
     public void Configure(EntityTypeBuilder<Kanji> b)
     {
-        b.ToTable("Kanji", t => t.HasCheckConstraint("CK_Kanji_JlptLevel", "[JlptLevel] BETWEEN 1 AND 5"));
+        b.ToTable("Kanji", t =>
+        {
+            t.HasCheckConstraint("CK_Kanji_JlptLevel", "[JlptLevel] BETWEEN 1 AND 5");
+            t.HasCheckConstraint("CK_Kanji_Status", "[Status] IN ('Draft', 'InReview', 'Published', 'Archived')");
+            t.HasCheckConstraint("CK_Kanji_Version", "[Version] >= 1");
+        });
         b.HasKey(x => x.Id);
 
         b.Property(x => x.Character).HasMaxLength(4).IsRequired()
@@ -19,17 +24,16 @@ public sealed class KanjiConfiguration : IEntityTypeConfiguration<Kanji>
         b.Property(x => x.Radical).HasMaxLength(4);
         b.Property(x => x.MnemonicVi).HasMaxLength(500);
         b.Property(x => x.MnemonicImageUrl).HasMaxLength(500);
-        b.Property(x => x.StrokeOrderGifUrl).HasMaxLength(500);
+        b.Property(x => x.StrokeOrderAnimationUrl).HasMaxLength(500);
         b.Property(x => x.AudioUrl).HasMaxLength(500);
         b.Property(x => x.SourceRef).HasMaxLength(100);
         b.Property(x => x.Status).HasConversion<string>().HasMaxLength(20).IsRequired();
+        b.Property(x => x.Version).HasDefaultValue(1).IsRequired();
 
+        b.Property(x => x.CreatedAt).HasColumnType("datetime2");
+        b.Property(x => x.UpdatedAt).HasColumnType("datetime2");
         b.Property(x => x.ReviewedAt).HasColumnType("datetime2");
         b.Property(x => x.PublishedAt).HasColumnType("datetime2");
-
-        b.Property(x => x.MnemonicImageUrl).HasMaxLength(500);
-        b.Property(x => x.StrokeOrderGifUrl).HasMaxLength(500);
-        b.Property(x => x.AudioUrl).HasMaxLength(500);
 
         b.HasIndex(x => new { x.JlptLevel, x.Status });
         b.Property(x => x.RowVersion).IsRowVersion();

@@ -21,6 +21,8 @@ public class Kanji
         SourceId = sourceId;
         CreatedBy = createdBy;
         UpdatedBy = createdBy;
+        CreatedAt = nowUtc;
+        Version = 1;
         Status = KanjiStatus.Draft;
     }
 
@@ -31,15 +33,18 @@ public class Kanji
     public string? Radical { get; private set; }
     public string? MnemonicVi { get; private set; }
     public string? MnemonicImageUrl { get; private set; }
-    public string? StrokeOrderGifUrl { get; private set; }
+    public string? StrokeOrderAnimationUrl { get; private set; }
     public string? AudioUrl { get; private set; }
     public KanjiStatus Status { get; private set; }
+    public int Version { get; private set; } = 1;
     public int SourceId { get; private set; }
     public string? SourceRef { get; private set; }
     public Guid? ImportBatchId { get; private set; }
     public Guid? CreatedBy { get; private set; }
     public Guid? UpdatedBy { get; private set; }
     public Guid? ReviewedBy { get; private set; }
+    public DateTime CreatedAt { get; private set; }
+    public DateTime? UpdatedAt { get; private set; }
     public DateTime? ReviewedAt { get; private set; }
     public DateTime? PublishedAt { get; private set; }
     public byte[] RowVersion { get; private set; } = [];
@@ -48,7 +53,7 @@ public class Kanji
     public IReadOnlyCollection<KanjiMeaning> Meanings => _meanings;
     public IReadOnlyCollection<ExampleWord> ExampleWords => _exampleWords;
 
-    public bool IsEditable => Status is KanjiStatus.Draft or KanjiStatus.InReview;
+    public bool IsEditable => Status is KanjiStatus.Draft or KanjiStatus.InReview or KanjiStatus.Published;
 
     public void UpdateContent(
         int jlptLevel,
@@ -56,10 +61,11 @@ public class Kanji
         string? radical,
         string? mnemonicVi,
         string? imageUrl,
-        string? gifUrl,
+        string? animationUrl,
         string? audioUrl,
         int sourceId,
-        Guid? by)
+        Guid? by,
+        DateTime? nowUtc = null)
     {
         if (!IsEditable)
         {
@@ -76,10 +82,16 @@ public class Kanji
         Radical = radical;
         MnemonicVi = mnemonicVi;
         MnemonicImageUrl = imageUrl;
-        StrokeOrderGifUrl = gifUrl;
+        StrokeOrderAnimationUrl = animationUrl;
         AudioUrl = audioUrl;
         SourceId = sourceId;
         UpdatedBy = by;
+        UpdatedAt = nowUtc ?? DateTime.UtcNow;
+
+        if (Status == KanjiStatus.Published)
+        {
+            Version++;
+        }
     }
 
     public void ReplaceReadings(IEnumerable<KanjiReading> items)
@@ -100,7 +112,52 @@ public class Kanji
         _exampleWords.AddRange(items);
     }
 
-    public void Archive(Guid? by)
+    public void SubmitForReview(Guid? by, DateTime nowUtc)
+    {
+        if (Status != KanjiStatus.Draft)
+        {
+            throw new DomainException(
+                "kanji-invalid-status-transition",
+                $"Kanji in status {Status} cannot be submitted for review; must be Draft.");
+        }
+
+        if (_readings.Count == 0 || _meanings.Count == 0)
+        {
+            throw new DomainException(
+                "kanji-incomplete-content",
+                "Kanji must have at least one reading and one meaning before submitting for review.");
+        }
+
+        Status = KanjiStatus.InReview;
+        UpdatedBy = by;
+        UpdatedAt = nowUtc;
+    }
+
+    public void Publish(Guid? by, DateTime nowUtc)
+    {
+        if (Status != KanjiStatus.InReview)
+        {
+            throw new DomainException(
+                "kanji-invalid-status-transition",
+                $"Kanji in status {Status} cannot be published; must be InReview.");
+        }
+
+        if (_readings.Count == 0 || _meanings.Count == 0)
+        {
+            throw new DomainException(
+                "kanji-incomplete-content",
+                "Kanji must have at least one reading and one meaning before publishing.");
+        }
+
+        Status = KanjiStatus.Published;
+        ReviewedBy = by;
+        ReviewedAt = nowUtc;
+        PublishedAt = nowUtc;
+        UpdatedBy = by;
+        UpdatedAt = nowUtc;
+    }
+
+    public void Archive(Guid? by, DateTime? nowUtc = null)
     {
         if (Status == KanjiStatus.Archived)
         {
@@ -109,5 +166,6 @@ public class Kanji
 
         Status = KanjiStatus.Archived;
         UpdatedBy = by;
+        UpdatedAt = nowUtc ?? DateTime.UtcNow;
     }
 }

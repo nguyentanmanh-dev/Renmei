@@ -5,7 +5,7 @@ using Renmei.Application.Features.Auth;
 namespace Renmei.WebApi.Controllers;
 
 [ApiController]
-[Route("api/auth")]
+[Route("api/v1/auth")]
 public sealed class AuthController(IAuthService auth, ITokenService tokens) : ControllerBase
 {
     [HttpPost("register", Name = "register")]

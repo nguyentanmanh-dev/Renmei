@@ -1,26 +1,42 @@
 [
   {
     "source": "KANJIDIC2",
-    "url": "http://www.edrdg.org/kanjidic/kanjidic2.xml.gz",
+    "url": "https://www.edrdg.org/kanjidic/kanjidic2.xml.gz",
     "downloadedAt": "14-11-2026",
-    "fileVersion": "2026-01 đọc từ thẻ file_version/date_of_creation trong XML",
-    "sha256": "<dán mã băm SHA-256 64 ký tự thực tế của tệp kanjidic2.xml.gz>",
-    "usedBy": "Importer literal, ja_on, ja_kun, meanings_en, stroke_count, rad_value, grade, freq, vietnam"
+    "fileVersion": "2026-01 (curated N5 subset: data/curated/Kanji_Curated.csv)",
+    "sha256": "14fc789d8651d0caa05ce65c1d5cb3fb587c5544c9425abc8846a0f99558a6f6",
+    "usedBy": "Importer literal, ja_on, ja_kun, meanings_vi, stroke_count, rad_value, grade, freq, han_viet"
   },
   {
     "source": "TANOS_JLPT",
-    "url": "chưa tìm ra",
+    "url": "https://www.tanos.co.uk/jlpt/skills/kanji/",
     "downloadedAt": "14-11-2026",
-    "fileVersion": "2010-legacy-map",
-    "sha256": "<dán mã băm SHA-256 thực tế của tệp danh sách cấp độ>",
-    "usedBy": "Importer gán cấp độ N5–N1 tham chiếu"
+    "fileVersion": "2010-legacy-map (data/JLPT/JLPT_Levels.csv)",
+    "sha256": "29063d54837e85dd2d9432d02f53a66452741c7efed6819904154df287507953",
+    "usedBy": "Importer gán cấp độ N5–N1 tham chiếu (phương án dự phòng từ KANJIDIC2 khi licenseCheckedAt trống)"
+  },
+  {
+    "source": "RENMEI_N5_APPROVED",
+    "url": "data/curated/N5_Approved.txt",
+    "downloadedAt": "14-11-2026",
+    "fileVersion": "v1.0-curated-80-kanji",
+    "sha256": "0984af3310db150ec349610504403c967a7c824066c64bddc26486aeb9334298",
+    "usedBy": "Importer xác nhận danh sách 80 chữ N5 đủ điều kiện Published"
+  },
+  {
+    "source": "HANVIET_CROSSCHECK_N5",
+    "url": "data/curated/HanViet_Crosscheck_N5.csv",
+    "downloadedAt": "12-11-2026",
+    "fileVersion": "v1.0-80-kanji-crosschecked",
+    "sha256": "71c59110d69d21760849bf10c71199008983ba1f6ef0fdb039d6ebc7eba5f804",
+    "usedBy": "Đối chiếu chéo âm Hán Việt N5 giữa KANJIDIC2 và từ điển Thiều Chửu / Trần Văn Chánh"
   },
   {
     "source": "TATOEBA",
     "url": "https://downloads.tatoeba.org/exports/sentences.tar.bz2",
     "downloadedAt": "14-11-2026",
     "fileVersion": "weekly-export-2026-11",
-    "sha256": "<dán mã băm SHA-256 của tệp câu ví dụ Tatoeba đã tải>",
+    "sha256": "PENDING_FULL_CORPUS_IMPORT",
     "usedBy": "Importer trích xuất câu ví dụ song ngữ jpn-vie/jpn-eng kèm sentence_id, owner, license"
   },
   {
@@ -28,15 +44,15 @@
     "url": "https://github.com/kanjialive/kanji-data-media",
     "downloadedAt": "13-11-2026",
     "fileVersion": "main-branch-2026-11-13",
-    "sha256": "<dán mã băm SHA-256 của gói/manifest media Kanji alive>",
-    "usedBy": "Media Pipeline hoạt ảnh nét viết MP4 và âm thanh phát âm từ ghép"
+    "sha256": "PENDING_WEEK17_MEDIA_PACKAGING",
+    "usedBy": "Media Pipeline hoạt ảnh nét viết MP4 và âm thanh phát âm từ ghép (tuần 17–18)"
   },
   {
     "source": "KANJIVG",
     "url": "https://github.com/KanjiVG/kanjivg/releases",
     "downloadedAt": "13-11-2026",
     "fileVersion": "r20250816",
-    "sha256": "<dán mã băm SHA-256 của gói phát hành KanjiVG SVG>",
-    "usedBy": "Media Pipeline dữ liệu vector nét viết SVG dự phòng"
+    "sha256": "PENDING_N4_N1_FALLBACK_IMPORT",
+    "usedBy": "Media Pipeline dữ liệu vector nét viết SVG dự phòng cho N4–N1"
   }
 ]

@@ -8,7 +8,7 @@
 | :--- | :--- | :--- | :--- |
 | **Tiến độ việc P0 tháng 1** | >= 90% có bằng chứng | Toàn bộ thẻ P0 tuần 1 đến 4 đã xong và có link | Go |
 | **Độ trễ còn lại** | còn 1/3 tuần làm việc | Các việc nền R1-G2 đã hoàn tất | Go |
-| **Nền thiết kế** | SRS duyệt, ERD/OpenAPI sẵn sàng, License đã kiểm tra | SRS đã duyệt, Bộ ADR cốt lõi và sổ License `content-sources.json` đã hoàn tất | Go |
+| **Nền thiết kế** | SRS duyệt, ERD/OpenAPI sẵn sàng, License đã kiểm tra | SRS đã duyệt, Bộ ADR cốt lõi và sổ License `data/Content_Sources.json` đã hoàn tất | Go |
 | **Nội dung** | Bảng đối chiếu Hán Việt N5 xong, danh sách duyệt có | Đã đối chiếu xong 80 chữ N5 | Go |
 | **Người dùng** | Đạt mục tiêu khảo sát, đăng ký chờ | Đạt mục tiêu khảo sát nhu cầu học Kanji của sinh viên | Go |
 | **Sức lực** | Giờ thực tế ổn định so với kế hoạch | Ổn định, cân bằng tốt với lịch học trên trường | Go |

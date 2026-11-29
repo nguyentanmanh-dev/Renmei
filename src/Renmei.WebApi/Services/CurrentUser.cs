@@ -14,4 +14,6 @@ public sealed class CurrentUser(IHttpContextAccessor httpContextAccessor) : ICur
             return Guid.TryParse(sub, out var id) ? id : null;
         }
     }
+
+    public string? IpAddress => httpContextAccessor.HttpContext?.Connection.RemoteIpAddress?.ToString();
 }
