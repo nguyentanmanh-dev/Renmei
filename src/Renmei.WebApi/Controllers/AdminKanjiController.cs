@@ -1,14 +1,16 @@
+using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Renmei.Application.Common;
 using Renmei.Application.Features.KanjiAdmin;
 using Renmei.WebApi.Common;
-using Renmei.WebApi.Filters;
 
 namespace Renmei.WebApi.Controllers;
 
 [ApiController]
 [Route("api/v1/admin/kanji")]
-[DevelopmentOnly]
+[Authorize(Policy = AuthorizationPolicies.EditorOrAdmin)]
+[ProducesResponseType(StatusCodes.Status401Unauthorized)]
+[ProducesResponseType(StatusCodes.Status403Forbidden)]
 public sealed class AdminKanjiController(IAdminKanjiService service) : ControllerBase
 {
     [HttpGet(Name = "adminListKanji")]

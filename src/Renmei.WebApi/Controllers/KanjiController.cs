@@ -1,3 +1,4 @@
+using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Renmei.Application.Common;
 using Renmei.Application.Features.Kanji;
@@ -6,6 +7,8 @@ namespace Renmei.WebApi.Controllers;
 
 [ApiController]
 [Route("api/v1/kanji")]
+[Authorize]
+[ProducesResponseType(StatusCodes.Status401Unauthorized)]
 public sealed class KanjiController(IKanjiQueryService service) : ControllerBase
 {
     [HttpGet(Name = "listKanji")]
