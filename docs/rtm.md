@@ -14,9 +14,9 @@
 | **FR-006** | Duy trì chuỗi ngày học | P0 | `StreakService` | `UserStreaks` | `TC-FR006-AC01`..`AC03` | In Implementation |
 | **FR-007** | Hội thoại tình huống ngắn và giao tiếp tự do | P1 | `ChatController`, `RoleplayChatEngine` | `ChatScenarios`, `ChatSessions`, `ChatMessages` | `TC-FR007-AC01`..`AC03` | Design Frozen (R1) |
 | **FR-010** | Quản lý Nội dung Kanji và lịch sử phiên bản | P0 | `AdminKanjiController`, `AdminKanjiService`, `Importer` | `Kanji`, `KanjiReadings`, `KanjiMeanings`, `ExampleWords`, `KanjiRevisions`, `ContentSources`, `ImportBatches` | `TC-FR010-AC01`..`AC03` | Implemented |
-| **FR-011** | Quản lý tài khoản user và an toàn | P0 / P1 | `AdminUserController`, `AdminSeeder` | `Users`, `UserRoles`, `RefreshTokens` | `TC-FR011-AC01`..`AC03` | Design Frozen (R1) |
+| **FR-011** | Quản lý tài khoản user và an toàn | P0 / P1 | `AdminUserController`, `AdminUserService`, `AdminSeeder` | `Users`, `UserRoles`, `RefreshTokens` | `TC-FR011-AC01`..`AC03` | Implemented |
 | **FR-012** | Tiếp nhận và xử lý báo lỗi | P0 | `AdminFeedbackController`, `FeedbackService` | `Feedbacks` | `TC-FR012-AC01`, `TC-FR012-AC02` | Design Frozen (R1) |
-| **FR-013** | Truy vết thao tác quản trị | P0 | `AdminKanjiService` (`AddAuditLog`), `AdminAuditLogController` | `AuditLogs` | `TC-FR013-AC01`, `TC-FR013-AC02` | In Implementation |
+| **FR-013** | Truy vết thao tác quản trị | P0 | `AdminKanjiService`, `AdminUserService` (`AddAuditLog`), `AdminAuditLogController` | `AuditLogs` | `TC-FR013-AC01`, `TC-FR013-AC02` | In Implementation |
 | **FR-014** | Quản lý Bài kiểm tra Đầu vào | P1 | `AdminPlacementController` | `PlacementQuestions`, `PlacementOptions` | `TC-FR014-AC01`, `TC-FR014-AC02` | Design Frozen (R1) |
 | **FR-015** | Báo cáo chỉ số và Analytics sản phẩm | P0 / P1 | `AnalyticsController`, `MetricsWorkerJob` | `DailyMetrics`, `ReviewLogs`, `UserKanjiProgress` | `TC-FR015-AC01`, `TC-FR015-AC02` | Design Frozen (R1) |
 | **FR-016** | Quản lý nội dung và cấu hình trò chơi					| P1		 | GameContentAdminController, GameContentAdminService			 | `GameModes`, `KanjiGroups`, `KanjiGroupItems`, `Bosses`, `CaseFiles`, `CaseChapters`, `ShadowingClips`   | `TC-FR016-AC01`.. | Planned (R2–R4) |
@@ -48,7 +48,7 @@
 | Mã NFR	  | Phân loại Yêu cầu			| Mục tiêu																		| Giải pháp kiến trúc													| Kiểm thử												| Trạng thái	 |
 |---|---|---|---|---|---|
 | **NFR-001** | Hiệu năng					| API Latency < 300ms,  App load < 1.5s											| Redis Caching, Asynchronous Query, DB Indexing						| k6 Load Testing, BenchmarkDotNet						| Design Frozen (R1) |
-| **NFR-002** | Bảo mật | PBKDF2-HMAC-SHA512 (`210k` vòng, ADR-004), JWT Bearer, RBAC Policies | `IdentityPasswordHasher`, JWT Bearer Middleware, Policy-based Auth | `IdentityPasswordHasherTests`, `EndpointSecurityTests` | In Implementation |
+| **NFR-002** | Bảo mật | PBKDF2-HMAC-SHA512 (`210k` vòng, ADR-004), JWT Bearer, RBAC Policies | `IdentityPasswordHasher`, JWT Bearer Middleware, Policy-based Auth (`EditorOrAdmin`, `AdminOnly`) | `IdentityPasswordHasherTests`, `EndpointSecurityTests`, `AuthorizationIntegrationTests` | Implemented |
 | **NFR-003** | Khả năng ngoại tuyến		| hàng đợi cục bộ, tự động đồng bộ khi có mạng									| SQLite, Offline Sync Queue Service									| Mobile Integration Test								| Design Frozen (R1) |
 | **NFR-004** | Truy vết an ninh			| 100% thao tác Admin được lưu vết, Append-only DB								| AuditLog ActionFilter / Middleware, DB Constraint						| Integration Test Audit Interceptor					| Design Frozen (R1) |
 | **NFR-005** | Trải nghiệm tự do			| Cho phép Skip Placement, không ép buộc luồng cứng								| Loose Coupling UI Flow, Optional API Parameters						| UX Functional Testing									| Design Frozen (R1) |
@@ -65,7 +65,7 @@
 
 | Mã yêu cầu | Mã AC | Nội dung rút gọn																												| Mã test dự kiến | Loại test | Trạng thái | Link bằng chứng |
 | :--- | :---: | :--- | :--- | :---: | :---: | :---: |
-| **FR-001** | AC-01 | Đăng nhập đúng Email & Mật khẩu trả về JWT Access Token hợp lệ và vào màn hình chính											| `TC-FR001-AC01` | Integration | Chưa viết | *G4* |
+| **FR-001** | AC-01 | Đăng nhập đúng Email & Mật khẩu trả về JWT Access Token hợp lệ và vào màn hình chính | `TC-FR001-AC01` | Integration | Đã viết | `tests/Renmei.Architecture.Tests/AuthorizationIntegrationTests.cs` |
 | **FR-001** | AC-02 | Đăng nhập sai mật khẩu trả về mã lỗi `401 Unauthorized` kèm thông báo phù hợp | `TC-FR001-AC02` | Unit / Integration | Đã viết (Unit) | `tests/Renmei.Application.Tests/Features/Auth/AuthServiceTests.cs` |
 | **FR-002** | AC-01 | Hoàn thành chuỗi câu hỏi Placement Test, hệ thống tính điểm và đề xuất JLPT Level tương ứng									| `TC-FR002-AC01` | Integration | Chưa viết | *G4* |
 | **FR-002** | AC-02 | Chọn "Bỏ qua / Bắt đầu từ đầu" thiết lập trình độ mặc định N5 và khởi tạo hàng đợi học N5									| `TC-FR002-AC02` | Integration | Chưa viết | *G4* |
@@ -89,12 +89,12 @@
 | **FR-010** | AC-01 | Admin nhập thông tin Kanji và bấm "Lưu" tạo mới hoặc cập nhật Kanji ở trạng thái `Draft` | `TC-FR010-AC01` | Unit / Integration | Đã viết | `tests/Renmei.Application.Tests/Features/Kanji/AdminKanjiServiceTests.cs` |
 | **FR-010** | AC-02 | Kanji trạng thái `InReview` được Admin bấm "Publish" chuyển sang `Published` và hiển thị cho người học | `TC-FR010-AC02` | Unit / Integration | Đã viết | `tests/Renmei.Application.Tests/Features/Kanji/AdminKanjiServiceTests.cs` |
 | **FR-010** | AC-03 | Cập nhật Kanji đã `Published` tự động lưu bản chụp JSON hiện tại vào `KanjiRevisions` kèm `Version` tăng tiến | `TC-FR010-AC03` | Unit / Integration | Đã viết | `tests/Renmei.Application.Tests/Features/Kanji/AdminKanjiServiceTests.cs` |
-| **FR-011** | AC-01 | Admin khóa tài khoản vi phạm chuyển `Status` sang `Locked` và thu hồi toàn bộ Refresh Token active							| `TC-FR011-AC01` | Integration | Chưa viết | *G4* |
-| **FR-011** | AC-02 | Admin gán vai trò `Editor` hoặc `Admin` cập nhật `UserRoles` và áp dụng policy ở lần cấp Token tiếp theo						| `TC-FR011-AC02` | Integration | Chưa viết | *G4* |
-| **FR-011** | AC-03 | Admin tự khóa, tự xóa hoặc tự hạ quyền Admin của chính mình bị hệ thống từ chối và báo lỗi nghiệp vụ							| `TC-FR011-AC03` | Integration | Chưa viết | *G4* |
+| **FR-011** | AC-01 | Admin khóa tài khoản vi phạm chuyển `Status` sang `Locked` và thu hồi toàn bộ Refresh Token active | `TC-FR011-AC01` | Unit / Integration | Đã viết | `tests/Renmei.Application.Tests/Features/Users/AdminUserServiceTests.cs`, `tests/Renmei.Architecture.Tests/AuthorizationIntegrationTests.cs` |
+| **FR-011** | AC-02 | Admin gán vai trò `Editor` hoặc `Admin` cập nhật `UserRoles` và áp dụng policy ở lần cấp Token tiếp theo | `TC-FR011-AC02` | Unit / Integration | Đã viết | `tests/Renmei.Application.Tests/Features/Users/AdminUserServiceTests.cs`, `tests/Renmei.Architecture.Tests/AuthorizationIntegrationTests.cs` |
+| **FR-011** | AC-03 | Admin tự khóa, tự xóa hoặc tự hạ quyền Admin của chính mình bị hệ thống từ chối và báo lỗi nghiệp vụ | `TC-FR011-AC03` | Unit / Integration | Đã viết | `tests/Renmei.Domain.Tests/Users/UserDomainTests.cs`, `tests/Renmei.Application.Tests/Features/Users/AdminUserServiceTests.cs`, `tests/Renmei.Architecture.Tests/AuthorizationIntegrationTests.cs` |
 | **FR-012** | AC-01 | Admin xem danh sách Feedback hỗ trợ lọc theo loại `ContentError`, `Bug`, `Suggestion`, trạng thái và liên kết Kanji			| `TC-FR012-AC01` | Integration | Chưa viết | *G4* |
 | **FR-012** | AC-02 | Admin nhập `AdminNote` và chuyển Feedback sang `Resolved`/`Rejected` lưu `ResolvedBy` và thời gian cập nhật					| `TC-FR012-AC02` | Integration | Chưa viết | *G4* |
-| **FR-013** | AC-01 | Mọi thao tác Create/Update/Archive/Publish/Lock thành công của Admin tự động ghi 1 dòng vào `AuditLogs` | `TC-FR013-AC01` | Unit / Integration | Đã viết (Kanji) | `tests/Renmei.Application.Tests/Features/Kanji/AdminKanjiServiceTests.cs` |
+| **FR-013** | AC-01 | Mọi thao tác Create/Update/Archive/Publish/Lock thành công của Admin tự động ghi 1 dòng vào `AuditLogs` | `TC-FR013-AC01` | Unit / Integration | Đã viết (Kanji, User) | `tests/Renmei.Application.Tests/Features/Kanji/AdminKanjiServiceTests.cs`, `tests/Renmei.Application.Tests/Features/Users/AdminUserServiceTests.cs` |
 | **FR-013** | AC-02 | API hệ thống không cung cấp bất kỳ endpoint nào hỗ trợ sửa `PUT`/`PATCH` hoặc xóa `DELETE` `AuditLogs`						| `TC-FR013-AC02` | Integration | Chưa viết | *G4* |
 | **FR-014** | AC-01 | Admin tạo câu hỏi Placement với 1 đáp án `IsCorrect` lưu vào `PlacementQuestions` và `PlacementOptions`						| `TC-FR014-AC01` | Integration | Chưa viết | *G4* |
 | **FR-014** | AC-02 | Tắt câu hỏi `IsActive = false` làm số câu active của cấp độ xuống dưới mức tối thiểu bị ngăn chặn và báo lỗi					| `TC-FR014-AC02` | Integration | Chưa viết | *G4* |
@@ -195,8 +195,8 @@
 | **NFR-001** | NFR-001.2 | Thời gian xử lý chấm điểm SM-2 và ghi nhận tiến độ không quá `500ms`													| `TC-NFR001-AC02` | Phi chức năng | Chưa viết | *G4* |
 | **NFR-001** | NFR-001.3 | Thời gian tải trang màn hình chính trên ứng dụng Mobile không quá `1.5 giây`											| `TC-NFR001-AC03` | Phi chức năng | Chưa viết | *G4* |
 | **NFR-002** | NFR-002.1 | Mật khẩu người dùng bắt buộc mã hóa bằng thuật toán băm an toàn trước khi lưu DB, không lưu plain text | `TC-NFR002-AC01` | Unit | Đã viết | `tests/Renmei.Infrastructure.Tests/Security/IdentityPasswordHasherTests.cs` |
-| **NFR-002** | NFR-002.2 | Xác thực API dùng JWT Bearer Token thời hạn ngắn, Refresh Token lưu băm `token_hash` và thu hồi khi khóa tài khoản		| `TC-NFR002-AC02` | Phi chức năng | Chưa viết | *G4* |
-| **NFR-002** | NFR-002.3 | Các endpoint `/api/v1/admin/...` bắt buộc kiểm tra Policy `EditorOrAdmin` hoặc `AdminOnly`, trả về `403 Forbidden` nếu trái phép | `TC-NFR002-AC03` | Phi chức năng | Chưa viết | *G4* |
+| **NFR-002** | NFR-002.2 | Xác thực API dùng JWT Bearer Token thời hạn ngắn, Refresh Token lưu băm `token_hash` và thu hồi khi khóa tài khoản | `TC-NFR002-AC02` | Unit / Integration | Đã viết | `tests/Renmei.Application.Tests/Features/Auth/TokenServiceTests.cs`, `tests/Renmei.Application.Tests/Features/Users/AdminUserServiceTests.cs` |
+| **NFR-002** | NFR-002.3 | Các endpoint `/api/v1/admin/...` bắt buộc kiểm tra Policy `EditorOrAdmin` hoặc `AdminOnly`, trả về `403 Forbidden` nếu trái phép | `TC-NFR002-AC03` | Architecture / Integration | Đã viết | `tests/Renmei.Architecture.Tests/EndpointSecurityTests.cs`, `tests/Renmei.Architecture.Tests/AuthorizationIntegrationTests.cs` |
 | **NFR-003** | NFR-003.1 | Ứng dụng Mobile lưu bộ đệm hàng đợi bài học trong ngày vào CSDL cục bộ để học offline									| `TC-NFR003-AC01` | Phi chức năng | Chưa viết | *G4* |
 | **NFR-003** | NFR-003.2 | Nhật ký ôn tập `ReviewLogs` offline tự động đồng bộ idempotent lên Server khi có kết nối Internet trở lại				| `TC-NFR003-AC02` | Phi chức năng | Chưa viết | *G4* |
 | **NFR-004** | NFR-004.1 | 100% thao tác Create/Update/Delete/Publish/Lock trên khu vực Admin ghi 1 bản ghi `AuditLogs` trong cùng Transaction		| `TC-NFR004-AC01` | Phi chức năng | Chưa viết | *G4* |

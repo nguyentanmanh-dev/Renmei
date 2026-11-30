@@ -1,6 +1,10 @@
+using System.Reflection;
 using Microsoft.AspNetCore.Authorization;
+using Microsoft.AspNetCore.Authorization.Infrastructure;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Primitives;
+using Renmei.Domain.Users;
 using Renmei.WebApi.Common;
 using Renmei.WebApi.Controllers;
 
@@ -8,10 +12,17 @@ namespace Renmei.Architecture.Tests;
 
 public sealed class EndpointSecurityTests
 {
+    private static IReadOnlyList<Type> GetAllApiControllers()
+        => typeof(Program).Assembly
+            .GetTypes()
+            .Where(t => t is { IsAbstract: false, IsClass: true } && typeof(ControllerBase).IsAssignableFrom(t))
+            .ToList();
+
     [Fact]
     public void All_api_controllers_use_api_v1_route_prefix()
     {
-        var controllers = new[] { typeof(AuthController), typeof(KanjiController), typeof(AdminKanjiController) };
+        var controllers = GetAllApiControllers();
+        Assert.NotEmpty(controllers);
 
         foreach (var controller in controllers)
         {
@@ -24,18 +35,116 @@ public sealed class EndpointSecurityTests
         }
     }
 
-    [Fact(Skip = "Bật ở tuần 7 khi có JWT")]
+    [Fact]
+    [Trait("Requirement", "NFR-002")]
     public void KanjiController_requires_authentication()
     {
-        var hasAuthorize = typeof(KanjiController).IsDefined(typeof(AuthorizeAttribute), inherit: true);
-        Assert.True(hasAuthorize, "Thêm [Authorize] cho KanjiController ở tuần 7.");
+        var authorize = typeof(KanjiController)
+            .GetCustomAttributes(typeof(AuthorizeAttribute), inherit: true)
+            .Cast<AuthorizeAttribute>()
+            .SingleOrDefault();
+
+        Assert.NotNull(authorize);
+        Assert.False(typeof(KanjiController).IsDefined(typeof(AllowAnonymousAttribute), inherit: true));
     }
 
-    [Fact(Skip = "Bật ở tuần 7 khi có JWT")]
-    public void AdminKanjiController_requires_authentication()
+    [Fact]
+    [Trait("Requirement", "FR-001")]
+    public void MeController_requires_authentication()
     {
-        var hasAuthorize = typeof(AdminKanjiController).IsDefined(typeof(AuthorizeAttribute), inherit: true);
-        Assert.True(hasAuthorize, "Gỡ [DevelopmentOnly] và gắn [Authorize(Policy = \"EditorOrAdmin\")] ở tuần 7.");
+        var authorize = typeof(MeController)
+            .GetCustomAttributes(typeof(AuthorizeAttribute), inherit: true)
+            .Cast<AuthorizeAttribute>()
+            .SingleOrDefault();
+
+        Assert.NotNull(authorize);
+        Assert.False(typeof(MeController).IsDefined(typeof(AllowAnonymousAttribute), inherit: true));
+    }
+
+    [Fact]
+    [Trait("Requirement", "NFR-002")]
+    public void AdminKanjiController_requires_EditorOrAdmin_policy_and_has_no_dev_only_filter()
+    {
+        var authorize = typeof(AdminKanjiController)
+            .GetCustomAttributes(typeof(AuthorizeAttribute), inherit: true)
+            .Cast<AuthorizeAttribute>()
+            .SingleOrDefault();
+
+        Assert.NotNull(authorize);
+        Assert.Equal(AuthorizationPolicies.EditorOrAdmin, authorize.Policy);
+        Assert.DoesNotContain(
+            typeof(AdminKanjiController).GetCustomAttributes(inherit: true),
+            attr => attr.GetType().Name.Contains("DevelopmentOnly", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    [Trait("Requirement", "FR-011")]
+    [Trait("Requirement", "NFR-002")]
+    public void AdminUserController_requires_AdminOnly_policy()
+    {
+        var authorize = typeof(AdminUserController)
+            .GetCustomAttributes(typeof(AuthorizeAttribute), inherit: true)
+            .Cast<AuthorizeAttribute>()
+            .SingleOrDefault();
+
+        Assert.NotNull(authorize);
+        Assert.Equal(AuthorizationPolicies.AdminOnly, authorize.Policy);
+    }
+
+    [Fact]
+    [Trait("Requirement", "NFR-002")]
+    public void All_admin_controllers_enforce_EditorOrAdmin_or_AdminOnly_policy_without_AllowAnonymous()
+    {
+        var allowedPolicies = new HashSet<string>(StringComparer.Ordinal)
+        {
+            AuthorizationPolicies.EditorOrAdmin,
+            AuthorizationPolicies.AdminOnly
+        };
+
+        var adminControllers = GetAllApiControllers()
+            .Where(c =>
+            {
+                var route = c.GetCustomAttribute<RouteAttribute>();
+                return route is not null && route.Template.StartsWith("api/v1/admin", StringComparison.Ordinal);
+            })
+            .ToList();
+
+        Assert.NotEmpty(adminControllers);
+
+        foreach (var controller in adminControllers)
+        {
+            var authorize = controller.GetCustomAttribute<AuthorizeAttribute>(inherit: true);
+            Assert.NotNull(authorize);
+            Assert.NotNull(authorize.Policy);
+            Assert.Contains(authorize.Policy, allowedPolicies);
+            Assert.False(controller.IsDefined(typeof(AllowAnonymousAttribute), inherit: true));
+
+            var publicActions = controller.GetMethods(BindingFlags.Instance | BindingFlags.Public | BindingFlags.DeclaredOnly);
+            Assert.All(publicActions, action =>
+                Assert.False(action.IsDefined(typeof(AllowAnonymousAttribute), inherit: true)));
+        }
+    }
+
+    [Fact]
+    [Trait("Requirement", "NFR-002")]
+    public async Task AddRenmeiAuthorization_registers_EditorOrAdmin_and_AdminOnly_policies_with_expected_roles()
+    {
+        var services = new ServiceCollection();
+        services.AddLogging();
+        services.AddRenmeiAuthorization();
+
+        await using var provider = services.BuildServiceProvider();
+        var policyProvider = provider.GetRequiredService<IAuthorizationPolicyProvider>();
+
+        var editorOrAdmin = await policyProvider.GetPolicyAsync(AuthorizationPolicies.EditorOrAdmin);
+        Assert.NotNull(editorOrAdmin);
+        var editorOrAdminRoles = Assert.Single(editorOrAdmin.Requirements.OfType<RolesAuthorizationRequirement>());
+        Assert.Equal([RoleNames.Editor, RoleNames.Admin], editorOrAdminRoles.AllowedRoles);
+
+        var adminOnly = await policyProvider.GetPolicyAsync(AuthorizationPolicies.AdminOnly);
+        Assert.NotNull(adminOnly);
+        var adminOnlyRoles = Assert.Single(adminOnly.Requirements.OfType<RolesAuthorizationRequirement>());
+        Assert.Equal([RoleNames.Admin], adminOnlyRoles.AllowedRoles);
     }
 
     [Theory]
@@ -64,11 +173,5 @@ public sealed class EndpointSecurityTests
     {
         var values = new StringValues(["\"AQIDBAUGBwg=\"", "\"CAcGBQQDAgE=\""]);
         Assert.False(ETagHelper.TryParseIfMatch(values, out _));
-    }
-
-    [Fact(Skip = "Bật khi làm JWT")]
-    public void Login_returns_valid_accessToken_and_refreshToken()
-    {
-        Assert.Fail("Thay PlaceholderTokenService bằng JwtTokenService và bật kiểm thử token ở việc kế tiếp.");
     }
 }

@@ -61,6 +61,95 @@ public class User
 
     public void AddRole(int roleId) => _roles.Add(new UserRole(Id, roleId));
 
+    public bool HasRole(int roleId) => _roles.Any(r => r.RoleId == roleId);
+
+    public void UpdateStatusByAdmin(UserStatus newStatus, Guid actorUserId)
+    {
+        if (actorUserId == Guid.Empty)
+        {
+            throw new DomainException("admin-actor-required", "Administrator identity is required.");
+        }
+
+        if (Id == actorUserId)
+        {
+            throw new DomainException(
+                "admin-self-lock-forbidden",
+                "Administrators cannot lock or change the status of their own account.");
+        }
+
+        if (Status == UserStatus.Deleted)
+        {
+            throw new DomainException("user-deleted", "Cannot change the status of a deleted user account.");
+        }
+
+        if (newStatus is not (UserStatus.Active or UserStatus.Locked))
+        {
+            throw new DomainException("user-invalid-status", $"Status '{newStatus}' is not supported for admin status updates.");
+        }
+
+        Status = newStatus;
+    }
+
+    public void ReplaceRolesByAdmin(IEnumerable<int> roleIds, Guid actorUserId)
+    {
+        ArgumentNullException.ThrowIfNull(roleIds);
+
+        if (actorUserId == Guid.Empty)
+        {
+            throw new DomainException("admin-actor-required", "Administrator identity is required.");
+        }
+
+        if (Id == actorUserId)
+        {
+            throw new DomainException(
+                "admin-self-role-change-forbidden",
+                "Administrators cannot change their own roles.");
+        }
+
+        if (Status == UserStatus.Deleted)
+        {
+            throw new DomainException("user-deleted", "Cannot modify roles of a deleted user account.");
+        }
+
+        var distinctRoleIds = roleIds.Distinct().OrderBy(id => id).ToList();
+        if (distinctRoleIds.Count == 0)
+        {
+            throw new DomainException("user-roles-empty", "A user account must have at least one role.");
+        }
+
+        _roles.RemoveAll(existing => !distinctRoleIds.Contains(existing.RoleId));
+        foreach (var roleId in distinctRoleIds)
+        {
+            if (_roles.All(existing => existing.RoleId != roleId))
+            {
+                _roles.Add(new UserRole(Id, roleId));
+            }
+        }
+    }
+
+    public void SoftDelete(Guid actorUserId, DateTime nowUtc)
+    {
+        if (actorUserId == Guid.Empty)
+        {
+            throw new DomainException("user-actor-required", "Actor identity is required.");
+        }
+
+        if (Id == actorUserId && HasRole(RoleIds.Admin))
+        {
+            throw new DomainException(
+                "admin-self-delete-forbidden",
+                "Administrators cannot delete their own account.");
+        }
+
+        if (Status == UserStatus.Deleted)
+        {
+            return;
+        }
+
+        Status = UserStatus.Deleted;
+        DeletedAt = nowUtc;
+    }
+
     public TimeOnly? PreferredStudyTime { get; private set; }
 
     public void SetPreferredStudyTime(TimeOnly? value)

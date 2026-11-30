@@ -7,7 +7,7 @@ using Renmei.Application.Features.Auth;
 namespace Renmei.WebApi.Controllers;
 
 [ApiController]
-[Route("api/me")]
+[Route("api/v1/me")]
 [Authorize]
 public sealed class MeController(ICurrentUser currentUser, IApplicationDbContext db) : ControllerBase
 {
@@ -26,7 +26,7 @@ public sealed class MeController(ICurrentUser currentUser, IApplicationDbContext
             .Include(u => u.Roles)
             .FirstOrDefaultAsync(u => u.Id == userId, ct);
 
-        if (user is null)
+        if (user is null || !user.CanSignIn)
         {
             return Unauthorized();
         }
