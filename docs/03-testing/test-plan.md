@@ -15,7 +15,7 @@
 
 | Mã nhóm / TC | Yêu cầu liên kết | Mô tả kịch bản kiểm thử | Loại kiểm thử | Bộ test hiện có |
 | :--- | :--- | :--- | :--- | :--- |
-| `TC-FR001-AC01..AC02`, `TC-NFR002-AC01` | `FR-001`, `NFR-002`, `ADR-004` | Đăng ký, đăng nhập, chống dò email theo thời gian, băm mật khẩu PBKDF2-SHA512 & tự nâng cấp vòng lặp, khóa đăng nhập tài khoản `Locked` | Unit / Integration | `AuthServiceTests`, `IdentityPasswordHasherTests`, `AdminSeederTests` |
+| `TC-FR001-AC01..AC02`, `TC-NFR002-AC01..AC03` | `FR-001`, `FR-011`, `NFR-002`, `ADR-004` | Đăng ký, đăng nhập đúng/sai, chống dò email theo thời gian, JWT hết hạn (`ClockSkew = 30s`), xoay vòng/thu hồi Refresh Token, Policy `EditorOrAdmin`/`AdminOnly` và khóa tài khoản `Locked` | Unit / Integration / Postman | `AuthServiceTests`, `TokenServiceTests`, `IdentityPasswordHasherTests`, `AdminSeederTests`, `AuthorizationIntegrationTests`, `tests/Postman/Renmei.Auth.postman_collection.json` |
 | `TC-FR005-AC01..AC02` | `FR-005`, `ADR-006` | Tra cứu danh sách & chi tiết Kanji `Published` theo cấp độ/từ khóa, kiểm tra Hán Việt, cách đọc, ví dụ `SentenceJa` và `StrokeOrderAnimationUrl` | Unit / Integration | `KanjiQueryServiceTests`, `ListKanjiRequestValidationTests` |
 | `TC-FR003-AC01..AC05` | `FR-003`, `ADR-005`, `ADR-007` | Chấm điểm ôn tập `rating` `0..5` (`ReviewQuality`), tính toán SM-2, trạng thái `Mastered` và kiểm tra idempotent qua `ClientEventId` | Unit / Integration | `LearningDomainTests` *(Sm2EngineService ở tuần kế tiếp)* |
 | `TC-FR002-AC01..AC03`, `TC-FR014-AC01..AC02` | `FR-002`, `FR-014` | Làm bài kiểm tra trình độ đầu vào, tự chọn/bỏ qua cấp độ và chặn vô hiệu hóa câu hỏi khi dưới ngưỡng tối thiểu | Integration | *Dự kiến trước G4* |

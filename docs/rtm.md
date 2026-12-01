@@ -65,8 +65,8 @@
 
 | Mã yêu cầu | Mã AC | Nội dung rút gọn																												| Mã test dự kiến | Loại test | Trạng thái | Link bằng chứng |
 | :--- | :---: | :--- | :--- | :---: | :---: | :---: |
-| **FR-001** | AC-01 | Đăng nhập đúng Email & Mật khẩu trả về JWT Access Token hợp lệ và vào màn hình chính | `TC-FR001-AC01` | Integration | Đã viết | `tests/Renmei.Architecture.Tests/AuthorizationIntegrationTests.cs` |
-| **FR-001** | AC-02 | Đăng nhập sai mật khẩu trả về mã lỗi `401 Unauthorized` kèm thông báo phù hợp | `TC-FR001-AC02` | Unit / Integration | Đã viết (Unit) | `tests/Renmei.Application.Tests/Features/Auth/AuthServiceTests.cs` |
+| **FR-001** | AC-01 | Đăng nhập đúng Email & Mật khẩu trả về JWT Access Token hợp lệ và vào màn hình chính | `TC-FR001-AC01` | Integration / Postman | Đã viết | `tests/Renmei.Architecture.Tests/AuthorizationIntegrationTests.cs`, `tests/Postman/Renmei.Auth.postman_collection.json` |
+| **FR-001** | AC-02 | Đăng nhập sai mật khẩu trả về mã lỗi `401 Unauthorized` kèm thông báo phù hợp | `TC-FR001-AC02` | Unit / Integration / Postman | Đã viết | `tests/Renmei.Application.Tests/Features/Auth/AuthServiceTests.cs`, `tests/Postman/Renmei.Auth.postman_collection.json` |
 | **FR-002** | AC-01 | Hoàn thành chuỗi câu hỏi Placement Test, hệ thống tính điểm và đề xuất JLPT Level tương ứng									| `TC-FR002-AC01` | Integration | Chưa viết | *G4* |
 | **FR-002** | AC-02 | Chọn "Bỏ qua / Bắt đầu từ đầu" thiết lập trình độ mặc định N5 và khởi tạo hàng đợi học N5									| `TC-FR002-AC02` | Integration | Chưa viết | *G4* |
 | **FR-002** | AC-03 | Chọn "Tôi đã biết trình độ của mình" và chọn cấp độ thì lưu trình độ và mở khóa Kanji tương ứng								| `TC-FR002-AC03` | Integration | Chưa viết | *G4* |
@@ -195,7 +195,7 @@
 | **NFR-001** | NFR-001.2 | Thời gian xử lý chấm điểm SM-2 và ghi nhận tiến độ không quá `500ms`													| `TC-NFR001-AC02` | Phi chức năng | Chưa viết | *G4* |
 | **NFR-001** | NFR-001.3 | Thời gian tải trang màn hình chính trên ứng dụng Mobile không quá `1.5 giây`											| `TC-NFR001-AC03` | Phi chức năng | Chưa viết | *G4* |
 | **NFR-002** | NFR-002.1 | Mật khẩu người dùng bắt buộc mã hóa bằng thuật toán băm an toàn trước khi lưu DB, không lưu plain text | `TC-NFR002-AC01` | Unit | Đã viết | `tests/Renmei.Infrastructure.Tests/Security/IdentityPasswordHasherTests.cs` |
-| **NFR-002** | NFR-002.2 | Xác thực API dùng JWT Bearer Token thời hạn ngắn, Refresh Token lưu băm `token_hash` và thu hồi khi khóa tài khoản | `TC-NFR002-AC02` | Unit / Integration | Đã viết | `tests/Renmei.Application.Tests/Features/Auth/TokenServiceTests.cs`, `tests/Renmei.Application.Tests/Features/Users/AdminUserServiceTests.cs` |
+| **NFR-002** | NFR-002.2 | Xác thực API dùng JWT Bearer Token thời hạn ngắn, Refresh Token lưu băm `token_hash` và thu hồi khi khóa tài khoản | `TC-NFR002-AC02` | Unit / Integration / Postman | Đã viết | `tests/Renmei.Application.Tests/Features/Auth/TokenServiceTests.cs`, `tests/Renmei.Architecture.Tests/AuthorizationIntegrationTests.cs`, `tests/Postman/Renmei.Auth.postman_collection.json` |
 | **NFR-002** | NFR-002.3 | Các endpoint `/api/v1/admin/...` bắt buộc kiểm tra Policy `EditorOrAdmin` hoặc `AdminOnly`, trả về `403 Forbidden` nếu trái phép | `TC-NFR002-AC03` | Architecture / Integration | Đã viết | `tests/Renmei.Architecture.Tests/EndpointSecurityTests.cs`, `tests/Renmei.Architecture.Tests/AuthorizationIntegrationTests.cs` |
 | **NFR-003** | NFR-003.1 | Ứng dụng Mobile lưu bộ đệm hàng đợi bài học trong ngày vào CSDL cục bộ để học offline									| `TC-NFR003-AC01` | Phi chức năng | Chưa viết | *G4* |
 | **NFR-003** | NFR-003.2 | Nhật ký ôn tập `ReviewLogs` offline tự động đồng bộ idempotent lên Server khi có kết nối Internet trở lại				| `TC-NFR003-AC02` | Phi chức năng | Chưa viết | *G4* |
