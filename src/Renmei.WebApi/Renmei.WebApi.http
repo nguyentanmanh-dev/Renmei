@@ -1,21 +1,69 @@
 @host = http://localhost:5000
+@email = learner.http@renmei.vn
+@password = Renmei@Test2026!
+@accessToken = replace-with-valid-jwt
+@expiredAccessToken = replace-with-expired-jwt
 
+### 1. Đăng ký tài khoản kiểm thử
+POST {{host}}/api/v1/auth/register
+Content-Type: application/json
+
+{
+  "email": "{{email}}",
+  "password": "{{password}}",
+  "displayName": "HTTP Test Learner"
+}
+
+### 2. Đăng nhập đúng (200 OK)
+POST {{host}}/api/v1/auth/login
+Content-Type: application/json
+
+{
+  "email": "{{email}}",
+  "password": "{{password}}"
+}
+
+### 3. Đăng nhập sai mật khẩu (401 Unauthorized)
+POST {{host}}/api/v1/auth/login
+Content-Type: application/json
+
+{
+  "email": "{{email}}",
+  "password": "WrongPassword#999"
+}
+
+### 4. Hồ sơ cá nhân với Access Token hợp lệ (200 OK)
+GET {{host}}/api/v1/me
+Authorization: Bearer {{accessToken}}
+
+### 5. Hồ sơ cá nhân với Access Token hết hạn (401 Unauthorized)
+GET {{host}}/api/v1/me
+Authorization: Bearer {{expiredAccessToken}}
+
+### 6. Danh sách Kanji N5 (yêu cầu Bearer token)
 GET {{host}}/api/v1/kanji?level=5&page=1&pageSize=20
+Authorization: Bearer {{accessToken}}
 
-###
+### 7. Tìm Kanji theo ký tự
 GET {{host}}/api/v1/kanji?q=日
+Authorization: Bearer {{accessToken}}
 
-###
+### 8. Tìm Kanji theo âm Hán Việt
 GET {{host}}/api/v1/kanji?q=nhật
+Authorization: Bearer {{accessToken}}
 
-###
+### 9. Kiểm tra lỗi phân trang page=0 (400 Bad Request)
 GET {{host}}/api/v1/kanji?page=0
+Authorization: Bearer {{accessToken}}
 
-###
+### 10. Kiểm tra lỗi phân trang pageSize=1000 (400 Bad Request)
 GET {{host}}/api/v1/kanji?pageSize=1000
+Authorization: Bearer {{accessToken}}
 
-###
+### 11. Chi tiết Kanji theo ID
 GET {{host}}/api/v1/kanji/1
+Authorization: Bearer {{accessToken}}
 
-###
+### 12. Chi tiết Kanji không tồn tại (404 Not Found)
 GET {{host}}/api/v1/kanji/999999
+Authorization: Bearer {{accessToken}}

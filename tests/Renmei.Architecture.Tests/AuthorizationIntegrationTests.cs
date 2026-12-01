@@ -1,7 +1,9 @@
 using System.Net;
 using System.Net.Http.Headers;
 using System.Net.Http.Json;
+using System.Security.Claims;
 using System.Security.Cryptography;
+using System.Text;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using Microsoft.AspNetCore.Builder;
@@ -11,6 +13,8 @@ using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.IdentityModel.JsonWebTokens;
+using Microsoft.IdentityModel.Tokens;
 using Renmei.Application;
 using Renmei.Application.Abstractions;
 using Renmei.Application.Features.Auth;
@@ -38,12 +42,14 @@ public sealed class AuthorizationIntegrationTests
     {
         private readonly WebApplication _app;
         public HttpClient Client { get; }
+        public string SigningKey { get; }
         public IServiceProvider Services => _app.Services;
 
-        private TestApiHost(WebApplication app, HttpClient client)
+        private TestApiHost(WebApplication app, HttpClient client, string signingKey)
         {
             _app = app;
             Client = client;
+            SigningKey = signingKey;
         }
 
         public static async Task<TestApiHost> StartAsync()
@@ -101,7 +107,31 @@ public sealed class AuthorizationIntegrationTests
             }
 
             var client = new HttpClient { BaseAddress = new Uri(app.Urls.Single()) };
-            return new TestApiHost(app, client);
+            return new TestApiHost(app, client, signingKey);
+        }
+
+        public string CreateCustomAccessToken(Guid userId, DateTime issuedAtUtc, DateTime expiresAtUtc, params string[] roles)
+        {
+            var key = new SymmetricSecurityKey(Convert.FromBase64String(SigningKey));
+            var claims = new List<Claim>
+            {
+                new("sub", userId.ToString()),
+                new("jti", Guid.NewGuid().ToString())
+            };
+            claims.AddRange(roles.Select(r => new Claim("role", r)));
+
+            var descriptor = new SecurityTokenDescriptor
+            {
+                Issuer = "renmei-api",
+                Audience = "renmei-clients",
+                Subject = new ClaimsIdentity(claims),
+                IssuedAt = issuedAtUtc,
+                NotBefore = issuedAtUtc,
+                Expires = expiresAtUtc,
+                SigningCredentials = new SigningCredentials(key, SecurityAlgorithms.HmacSha256)
+            };
+
+            return new JsonWebTokenHandler().CreateToken(descriptor);
         }
 
         public async Task<User> SeedUserAsync(string email, string password, params int[] roleIds)
@@ -298,5 +328,150 @@ public sealed class AuthorizationIntegrationTests
             "/api/v1/auth/login",
             new LoginRequest("learner@renmei.vn", password));
         Assert.Equal(HttpStatusCode.Forbidden, loginAfterLock.StatusCode);
+    }
+
+    [Fact]
+    [Trait("Requirement", "FR-001")]
+    [Trait("Requirement", "NFR-002")]
+    public async Task Invalid_login_returns_401_for_wrong_password_and_unknown_email_and_400_for_empty_payload()
+    {
+        await using var host = await TestApiHost.StartAsync();
+        const string password = "StrongPassword#2026";
+        await host.SeedUserAsync("learner@renmei.vn", password, RoleIds.User);
+
+        var wrongPasswordResp = await host.Client.PostAsJsonAsync(
+            "/api/v1/auth/login",
+            new LoginRequest("learner@renmei.vn", "WrongPassword#999"));
+        Assert.Equal(HttpStatusCode.Unauthorized, wrongPasswordResp.StatusCode);
+        var wrongPasswordProblem = await wrongPasswordResp.Content.ReadFromJsonAsync<ProblemDetails>(JsonOptions);
+        Assert.NotNull(wrongPasswordProblem);
+        Assert.Equal("auth-invalid-credentials", wrongPasswordProblem.Type);
+        Assert.Equal("Invalid email or password.", wrongPasswordProblem.Title);
+
+        var unknownEmailResp = await host.Client.PostAsJsonAsync(
+            "/api/v1/auth/login",
+            new LoginRequest("unknown@renmei.vn", password));
+        Assert.Equal(HttpStatusCode.Unauthorized, unknownEmailResp.StatusCode);
+        var unknownEmailProblem = await unknownEmailResp.Content.ReadFromJsonAsync<ProblemDetails>(JsonOptions);
+        Assert.NotNull(unknownEmailProblem);
+        Assert.Equal(wrongPasswordProblem.Type, unknownEmailProblem.Type);
+        Assert.Equal(wrongPasswordProblem.Title, unknownEmailProblem.Title);
+
+        var emptyPayloadResp = await host.Client.PostAsJsonAsync(
+            "/api/v1/auth/login",
+            new LoginRequest("", ""));
+        Assert.Equal(HttpStatusCode.BadRequest, emptyPayloadResp.StatusCode);
+    }
+
+    [Fact]
+    [Trait("Requirement", "NFR-002")]
+    public async Task Expired_or_alg_none_access_tokens_return_401_while_within_clock_skew_succeeds()
+    {
+        await using var host = await TestApiHost.StartAsync();
+        const string password = "StrongPassword#2026";
+        var learner = await host.SeedUserAsync("learner@renmei.vn", password, RoleIds.User);
+
+        var nowUtc = DateTime.UtcNow;
+
+        // Hết hạn 10 phút trước (vượt ngưỡng ClockSkew 30s) -> 401 kèm WWW-Authenticate báo expired
+        var expiredToken = host.CreateCustomAccessToken(
+            learner.Id,
+            nowUtc.AddMinutes(-25),
+            nowUtc.AddMinutes(-10),
+            RoleNames.User);
+
+        var meExpiredResp = await host.Client.SendAsync(WithBearer(HttpMethod.Get, "/api/v1/me", expiredToken));
+        Assert.Equal(HttpStatusCode.Unauthorized, meExpiredResp.StatusCode);
+        var wwwAuth = meExpiredResp.Headers.WwwAuthenticate.ToString();
+        Assert.Contains("Bearer", wwwAuth, StringComparison.OrdinalIgnoreCase);
+        Assert.Contains("invalid_token", wwwAuth, StringComparison.OrdinalIgnoreCase);
+        Assert.Contains("expired", wwwAuth, StringComparison.OrdinalIgnoreCase);
+
+        var kanjiExpiredResp = await host.Client.SendAsync(WithBearer(HttpMethod.Get, "/api/v1/kanji", expiredToken));
+        Assert.Equal(HttpStatusCode.Unauthorized, kanjiExpiredResp.StatusCode);
+
+        // Hết hạn 10 giây trước (nằm trong ngưỡng ClockSkew 30s theo ADR-004) -> vẫn hợp lệ 200 OK
+        var skewToken = host.CreateCustomAccessToken(
+            learner.Id,
+            nowUtc.AddMinutes(-15),
+            nowUtc.AddSeconds(-10),
+            RoleNames.User);
+        var meSkewResp = await host.Client.SendAsync(WithBearer(HttpMethod.Get, "/api/v1/me", skewToken));
+        Assert.Equal(HttpStatusCode.OK, meSkewResp.StatusCode);
+
+        // Tấn công alg=none không chữ ký -> 401 Unauthorized
+        static string Base64Url(string json)
+            => Convert.ToBase64String(Encoding.UTF8.GetBytes(json))
+                .TrimEnd('=')
+                .Replace('+', '-')
+                .Replace('/', '_');
+
+        var algNoneToken = $"{Base64Url("{\"alg\":\"none\",\"typ\":\"JWT\"}")}.{Base64Url($"{{\"sub\":\"{learner.Id}\",\"role\":\"Admin\"}}")}.";
+        var algNoneResp = await host.Client.SendAsync(WithBearer(HttpMethod.Get, "/api/v1/me", algNoneToken));
+        Assert.Equal(HttpStatusCode.Unauthorized, algNoneResp.StatusCode);
+
+        // Đăng xuất thu hồi Refresh Token -> dùng lại bị chặn 401
+        var auth = await LoginAsync(host.Client, "learner@renmei.vn", password);
+        var logoutResp = await host.Client.SendAsync(WithBearer(
+            HttpMethod.Post,
+            "/api/v1/auth/logout",
+            auth.AccessToken,
+            JsonContent.Create(new RefreshRequest(auth.RefreshToken))));
+        Assert.Equal(HttpStatusCode.NoContent, logoutResp.StatusCode);
+
+        var refreshRevokedResp = await host.Client.PostAsJsonAsync(
+            "/api/v1/auth/refresh",
+            new RefreshRequest(auth.RefreshToken));
+        Assert.Equal(HttpStatusCode.Unauthorized, refreshRevokedResp.StatusCode);
+    }
+
+    [Fact]
+    [Trait("Requirement", "FR-001")]
+    [Trait("Requirement", "NFR-002")]
+    public void Postman_auth_collection_and_environment_are_valid_json_use_api_v1_and_contain_no_secrets()
+    {
+        var dir = new DirectoryInfo(AppContext.BaseDirectory);
+        while (dir is not null && !File.Exists(Path.Combine(dir.FullName, "Renmei.Backend.slnx")))
+        {
+            dir = dir.Parent;
+        }
+
+        Assert.NotNull(dir);
+        var collectionPath = Path.Combine(dir.FullName, "tests", "Postman", "Renmei.Auth.postman_collection.json");
+        var envPath = Path.Combine(dir.FullName, "tests", "Postman", "Renmei.Local.postman_environment.json");
+
+        Assert.True(File.Exists(collectionPath));
+        Assert.True(File.Exists(envPath));
+
+        using var collectionDoc = JsonDocument.Parse(File.ReadAllText(collectionPath));
+        var folders = collectionDoc.RootElement.GetProperty("item").EnumerateArray().ToList();
+        Assert.Equal(3, folders.Count);
+
+        var requests = folders.SelectMany(f => f.GetProperty("item").EnumerateArray()).ToList();
+        Assert.Equal(14, requests.Count);
+
+        foreach (var req in requests)
+        {
+            var rawUrl = req.GetProperty("request").GetProperty("url").GetProperty("raw").GetString();
+            Assert.NotNull(rawUrl);
+            Assert.StartsWith("{{baseUrl}}/api/v1/", rawUrl, StringComparison.Ordinal);
+        }
+
+        foreach (var variable in collectionDoc.RootElement.GetProperty("variable").EnumerateArray())
+        {
+            if (variable.GetProperty("key").GetString() == "jwtSigningKey")
+            {
+                Assert.Equal(string.Empty, variable.GetProperty("value").GetString());
+            }
+        }
+
+        using var envDoc = JsonDocument.Parse(File.ReadAllText(envPath));
+        foreach (var entry in envDoc.RootElement.GetProperty("values").EnumerateArray())
+        {
+            if (entry.GetProperty("key").GetString() == "jwtSigningKey")
+            {
+                Assert.Equal(string.Empty, entry.GetProperty("value").GetString());
+            }
+        }
     }
 }

@@ -1,0 +1,938 @@
+{
+  "info": {
+    "_postman_id": "8f6c4a91-2d3b-4c7e-9a10-5b8e3d1f2026",
+    "name": "Renmei API v1 — Auth & JWT Lifecycle (Login Valid/Invalid & Expired Token)",
+    "description": "Bộ kiểm thử Postman tự động cho phân hệ Xác thực & Phân quyền JWT của Renmei Backend (.NET 10 Web API).\n\nBao phủ các yêu cầu:\n- FR-001 (AC-01, AC-02): Đăng ký, đăng nhập đúng nhận JWT + Refresh Token, đăng nhập sai mật khẩu / email không tồn tại trả 401 ProblemDetails.\n- NFR-002 (NFR-002.2) & ADR-004: Kiểm tra cấu trúc JWT HS256 không chứa PII, từ chối Access Token hết hạn (exp < now - ClockSkew 30s), thiếu token, giả mạo alg=none, xoay vòng và thu hồi Refresh Token.",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "variable": [
+    {
+      "key": "baseUrl",
+      "value": "http://localhost:5000",
+      "type": "string"
+    },
+    {
+      "key": "runId",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "testEmail",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "testPassword",
+      "value": "Renmei@Test2026!",
+      "type": "string"
+    },
+    {
+      "key": "wrongPassword",
+      "value": "WrongPassword#999",
+      "type": "string"
+    },
+    {
+      "key": "userId",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "accessToken",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "refreshToken",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "rotatedAccessToken",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "rotatedRefreshToken",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "expiredAccessToken",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "algNoneAccessToken",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "jwtIssuer",
+      "value": "renmei-api",
+      "type": "string"
+    },
+    {
+      "key": "jwtAudience",
+      "value": "renmei-clients",
+      "type": "string"
+    },
+    {
+      "key": "jwtSigningKey",
+      "value": "",
+      "type": "string"
+    }
+  ],
+  "item": [
+    {
+      "name": "01. Đăng nhập đúng (Valid Login & Active Token)",
+      "description": "Kiểm chứng luồng đăng ký tài khoản kiểm thử, đăng nhập hợp lệ nhận JWT + Refresh Token (FR-001 AC-01, ADR-004) và gọi các API yêu cầu xác thực.",
+      "item": [
+        {
+          "name": "TC-AUTH-01: Đăng ký tài khoản kiểm thử (Setup Register)",
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const runId = `${Date.now()}-${Math.floor(Math.random() * 100000)}`;",
+                  "const email = `postman.auth.${runId}@renmei.vn`;",
+                  "pm.collectionVariables.set('runId', runId);",
+                  "pm.collectionVariables.set('testEmail', email);"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('TC-AUTH-01: Trả về 201 Created', function () {",
+                  "    pm.response.to.have.status(201);",
+                  "});",
+                  "",
+                  "pm.test('TC-AUTH-01: Phản hồi chứa id (UUID) và status = Created', function () {",
+                  "    const body = pm.response.json();",
+                  "    pm.expect(body).to.be.an('object');",
+                  "    pm.expect(body.id).to.match(/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i);",
+                  "    pm.expect(body.status).to.eql('Created');",
+                  "    pm.collectionVariables.set('userId', body.id);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "auth": {
+              "type": "noauth"
+            },
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"email\": \"{{testEmail}}\",\n  \"password\": \"{{testPassword}}\",\n  \"displayName\": \"Postman Learner\"\n}"
+            },
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/auth/register",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "auth",
+                "register"
+              ]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "TC-AUTH-02: Đăng nhập đúng Email & Mật khẩu (FR-001 AC-01)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const CryptoJS = require('crypto-js');",
+                  "",
+                  "function decodeJwtSegment(segment) {",
+                  "    let b64 = segment.replace(/-/g, '+').replace(/_/g, '/');",
+                  "    while (b64.length % 4 !== 0) { b64 += '='; }",
+                  "    return JSON.parse(CryptoJS.enc.Base64.parse(b64).toString(CryptoJS.enc.Utf8));",
+                  "}",
+                  "",
+                  "pm.test('TC-AUTH-02: Đăng nhập đúng trả về 200 OK', function () {",
+                  "    pm.response.to.have.status(200);",
+                  "});",
+                  "",
+                  "pm.test('TC-AUTH-02: Trả về accessToken, refreshToken (43 ký tự), expiresInSeconds = 900 và hồ sơ user', function () {",
+                  "    const body = pm.response.json();",
+                  "    pm.expect(body.accessToken).to.be.a('string').and.not.empty;",
+                  "    pm.expect(body.refreshToken).to.be.a('string').with.lengthOf(43);",
+                  "    pm.expect(body.expiresInSeconds).to.eql(900);",
+                  "    pm.expect(body.user).to.be.an('object');",
+                  "    pm.expect(body.user.id).to.eql(pm.variables.get('userId'));",
+                  "    pm.expect(body.user.email).to.eql(pm.variables.get('testEmail'));",
+                  "    pm.expect(body.user.roles).to.include('User');",
+                  "",
+                  "    pm.collectionVariables.set('accessToken', body.accessToken);",
+                  "    pm.collectionVariables.set('refreshToken', body.refreshToken);",
+                  "});",
+                  "",
+                  "pm.test('TC-AUTH-02: JWT dùng thuật toán HS256, đủ claims chuẩn và không chứa PII (ADR-004)', function () {",
+                  "    const token = pm.response.json().accessToken;",
+                  "    const parts = token.split('.');",
+                  "    pm.expect(parts).to.have.lengthOf(3);",
+                  "",
+                  "    const header = decodeJwtSegment(parts[0]);",
+                  "    const payload = decodeJwtSegment(parts[1]);",
+                  "",
+                  "    pm.expect(header.alg).to.eql('HS256');",
+                  "    pm.expect(payload.sub).to.eql(pm.variables.get('userId'));",
+                  "    pm.expect(payload.jti).to.be.a('string').and.not.empty;",
+                  "    pm.expect(payload.iss).to.be.a('string').and.not.empty;",
+                  "    pm.expect(payload.aud).to.be.a('string').and.not.empty;",
+                  "    pm.expect(payload.exp - payload.iat).to.eql(900);",
+                  "    pm.expect(payload).to.not.have.property('email');",
+                  "    pm.expect(payload).to.not.have.property('name');",
+                  "    pm.expect(payload).to.not.have.property('displayName');",
+                  "    pm.expect(payload).to.not.have.property('passwordHash');",
+                  "",
+                  "    pm.collectionVariables.set('jwtIssuer', payload.iss);",
+                  "    pm.collectionVariables.set('jwtAudience', payload.aud);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "auth": {
+              "type": "noauth"
+            },
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"email\": \"{{testEmail}}\",\n  \"password\": \"{{testPassword}}\"\n}"
+            },
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/auth/login",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "auth",
+                "login"
+              ]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "TC-AUTH-03: Truy cập /api/v1/me với Access Token hợp lệ",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('TC-AUTH-03: Trả về 200 OK khi có Bearer token hợp lệ', function () {",
+                  "    pm.response.to.have.status(200);",
+                  "});",
+                  "",
+                  "pm.test('TC-AUTH-03: Hồ sơ cá nhân khớp tài khoản vừa đăng nhập', function () {",
+                  "    const me = pm.response.json();",
+                  "    pm.expect(me.id).to.eql(pm.variables.get('userId'));",
+                  "    pm.expect(me.email).to.eql(pm.variables.get('testEmail'));",
+                  "    pm.expect(me.roles).to.include('User');",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{accessToken}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/me",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "me"
+              ]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "TC-AUTH-04: Truy cập /api/v1/kanji với Access Token hợp lệ",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('TC-AUTH-04: Trả về 200 OK trên endpoint Kanji yêu cầu [Authorize]', function () {",
+                  "    pm.response.to.have.status(200);",
+                  "});",
+                  "",
+                  "pm.test('TC-AUTH-04: Trả về cấu trúc phân trang PagedResult chuẩn', function () {",
+                  "    const body = pm.response.json();",
+                  "    pm.expect(body.items).to.be.an('array');",
+                  "    pm.expect(body.page).to.eql(1);",
+                  "    pm.expect(body.pageSize).to.eql(5);",
+                  "    pm.expect(body.totalItems).to.be.a('number');",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{accessToken}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/kanji?page=1&pageSize=5",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "kanji"
+              ],
+              "query": [
+                {
+                  "key": "page",
+                  "value": "1"
+                },
+                {
+                  "key": "pageSize",
+                  "value": "5"
+                }
+              ]
+            }
+          },
+          "response": []
+        }
+      ]
+    },
+    {
+      "name": "02. Đăng nhập sai (Invalid Login)",
+      "description": "Kiểm chứng các trường hợp đăng nhập thất bại: sai mật khẩu, email không tồn tại (chống dò tài khoản) và payload rỗng (FR-001 AC-02).",
+      "item": [
+        {
+          "name": "TC-AUTH-05: Đăng nhập sai mật khẩu (FR-001 AC-02)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('TC-AUTH-05: Sai mật khẩu trả về 401 Unauthorized', function () {",
+                  "    pm.response.to.have.status(401);",
+                  "});",
+                  "",
+                  "pm.test('TC-AUTH-05: Trả về ProblemDetails với type = auth-invalid-credentials và không cấp token', function () {",
+                  "    pm.expect(pm.response.headers.get('Content-Type')).to.include('application/problem+json');",
+                  "    const problem = pm.response.json();",
+                  "    pm.expect(problem.status).to.eql(401);",
+                  "    pm.expect(problem.type).to.eql('auth-invalid-credentials');",
+                  "    pm.expect(problem.title).to.eql('Invalid email or password.');",
+                  "    pm.expect(problem).to.not.have.property('accessToken');",
+                  "    pm.expect(problem).to.not.have.property('refreshToken');",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "auth": {
+              "type": "noauth"
+            },
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"email\": \"{{testEmail}}\",\n  \"password\": \"{{wrongPassword}}\"\n}"
+            },
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/auth/login",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "auth",
+                "login"
+              ]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "TC-AUTH-06: Đăng nhập với Email không tồn tại (Chống dò tài khoản)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('TC-AUTH-06: Email không tồn tại trả về 401 Unauthorized', function () {",
+                  "    pm.response.to.have.status(401);",
+                  "});",
+                  "",
+                  "pm.test('TC-AUTH-06: Thông báo lỗi đồng nhất với sai mật khẩu để chống dò email', function () {",
+                  "    const problem = pm.response.json();",
+                  "    pm.expect(problem.status).to.eql(401);",
+                  "    pm.expect(problem.type).to.eql('auth-invalid-credentials');",
+                  "    pm.expect(problem.title).to.eql('Invalid email or password.');",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "auth": {
+              "type": "noauth"
+            },
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"email\": \"unknown.{{runId}}@renmei.vn\",\n  \"password\": \"{{testPassword}}\"\n}"
+            },
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/auth/login",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "auth",
+                "login"
+              ]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "TC-AUTH-07: Đăng nhập với Email / Mật khẩu rỗng",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('TC-AUTH-07: Dữ liệu rỗng bị chặn với 400 Bad Request', function () {",
+                  "    pm.response.to.have.status(400);",
+                  "});",
+                  "",
+                  "pm.test('TC-AUTH-07: Phản hồi chuẩn ValidationProblemDetails', function () {",
+                  "    const problem = pm.response.json();",
+                  "    pm.expect(problem.status).to.eql(400);",
+                  "    pm.expect(problem.errors).to.be.an('object');",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "auth": {
+              "type": "noauth"
+            },
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"email\": \"\",\n  \"password\": \"\"\n}"
+            },
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/auth/login",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "auth",
+                "login"
+              ]
+            }
+          },
+          "response": []
+        }
+      ]
+    },
+    {
+      "name": "03. Token hết hạn & Token không hợp lệ (Expired & Invalid Tokens)",
+      "description": "Kiểm chứng từ chối JWT Access Token đã hết hạn (vượt quá ClockSkew 30s), thiếu token, giả mạo alg=none, làm mới token và thu hồi Refresh Token (NFR-002.2, ADR-004).",
+      "item": [
+        {
+          "name": "TC-AUTH-08: Truy cập /api/v1/me với Access Token hết hạn (NFR-002.2)",
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const CryptoJS = require('crypto-js');",
+                  "",
+                  "function toBase64Url(wordArray) {",
+                  "    return CryptoJS.enc.Base64.stringify(wordArray)",
+                  "        .replace(/\\+/g, '-')",
+                  "        .replace(/\\//g, '_')",
+                  "        .replace(/=+$/, '');",
+                  "}",
+                  "",
+                  "function encodeJson(obj) {",
+                  "    return toBase64Url(CryptoJS.enc.Utf8.parse(JSON.stringify(obj)));",
+                  "}",
+                  "",
+                  "const nowSec = Math.floor(Date.now() / 1000);",
+                  "const sub = pm.variables.get('userId') || '00000000-0000-0000-0000-000000000001';",
+                  "const iss = pm.variables.get('jwtIssuer') || 'renmei-api';",
+                  "const aud = pm.variables.get('jwtAudience') || 'renmei-clients';",
+                  "",
+                  "// Tạo JWT đã hết hạn 10 phút trước (600s > ClockSkew 30s)",
+                  "const headerB64 = encodeJson({ alg: 'HS256', typ: 'JWT' });",
+                  "const payloadB64 = encodeJson({",
+                  "    sub: sub,",
+                  "    jti: `expired-${nowSec}`,",
+                  "    role: 'User',",
+                  "    iss: iss,",
+                  "    aud: aud,",
+                  "    iat: nowSec - 1500,",
+                  "    nbf: nowSec - 1500,",
+                  "    exp: nowSec - 600",
+                  "});",
+                  "",
+                  "const envSigningKey = (pm.variables.get('jwtSigningKey') || '').trim();",
+                  "const keyWords = envSigningKey",
+                  "    ? CryptoJS.enc.Base64.parse(envSigningKey)",
+                  "    : CryptoJS.enc.Utf8.parse('unconfigured-local-signing-key-placeholder-32b!');",
+                  "",
+                  "const signatureB64 = toBase64Url(CryptoJS.HmacSHA256(`${headerB64}.${payloadB64}`, keyWords));",
+                  "pm.collectionVariables.set('expiredAccessToken', `${headerB64}.${payloadB64}.${signatureB64}`);"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('TC-AUTH-08: Access Token hết hạn bị từ chối với 401 Unauthorized', function () {",
+                  "    pm.response.to.have.status(401);",
+                  "});",
+                  "",
+                  "pm.test('TC-AUTH-08: Header WWW-Authenticate báo lỗi Bearer invalid_token', function () {",
+                  "    const wwwAuth = pm.response.headers.get('WWW-Authenticate') || '';",
+                  "    pm.expect(wwwAuth).to.include('Bearer');",
+                  "    pm.expect(wwwAuth).to.include('invalid_token');",
+                  "",
+                  "    if ((pm.variables.get('jwtSigningKey') || '').trim().length > 0) {",
+                  "        pm.expect(wwwAuth.toLowerCase()).to.include('expired');",
+                  "    }",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{expiredAccessToken}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/me",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "me"
+              ]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "TC-AUTH-09: Truy cập /api/v1/kanji với Access Token hết hạn",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('TC-AUTH-09: Endpoint /api/v1/kanji từ chối Access Token hết hạn với 401 Unauthorized', function () {",
+                  "    pm.response.to.have.status(401);",
+                  "});",
+                  "",
+                  "pm.test('TC-AUTH-09: Header WWW-Authenticate xác nhận lỗi invalid_token', function () {",
+                  "    const wwwAuth = pm.response.headers.get('WWW-Authenticate') || '';",
+                  "    pm.expect(wwwAuth).to.include('Bearer');",
+                  "    pm.expect(wwwAuth).to.include('invalid_token');",
+                  "",
+                  "    if ((pm.variables.get('jwtSigningKey') || '').trim().length > 0) {",
+                  "        pm.expect(wwwAuth.toLowerCase()).to.include('expired');",
+                  "    }",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{expiredAccessToken}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/kanji",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "kanji"
+              ]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "TC-AUTH-10: Truy cập /api/v1/me không đính kèm Authorization header",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('TC-AUTH-10: Không gửi Bearer token trả về 401 Unauthorized', function () {",
+                  "    pm.response.to.have.status(401);",
+                  "    pm.expect(pm.response.headers.get('WWW-Authenticate') || '').to.include('Bearer');",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "auth": {
+              "type": "noauth"
+            },
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/me",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "me"
+              ]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "TC-AUTH-11: Tấn công hạ cấp thuật toán JWT alg=none",
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const CryptoJS = require('crypto-js');",
+                  "function encodeJson(obj) {",
+                  "    return CryptoJS.enc.Base64.stringify(CryptoJS.enc.Utf8.parse(JSON.stringify(obj)))",
+                  "        .replace(/\\+/g, '-').replace(/\\//g, '_').replace(/=+$/, '');",
+                  "}",
+                  "const nowSec = Math.floor(Date.now() / 1000);",
+                  "const header = encodeJson({ alg: 'none', typ: 'JWT' });",
+                  "const payload = encodeJson({",
+                  "    sub: pm.variables.get('userId') || '00000000-0000-0000-0000-000000000001',",
+                  "    role: 'Admin',",
+                  "    iss: pm.variables.get('jwtIssuer') || 'renmei-api',",
+                  "    aud: pm.variables.get('jwtAudience') || 'renmei-clients',",
+                  "    iat: nowSec,",
+                  "    nbf: nowSec,",
+                  "    exp: nowSec + 900",
+                  "});",
+                  "pm.collectionVariables.set('algNoneAccessToken', `${header}.${payload}.`);"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('TC-AUTH-11: Token alg=none bị từ chối với 401 Unauthorized', function () {",
+                  "    pm.response.to.have.status(401);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{algNoneAccessToken}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/me",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "me"
+              ]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "TC-AUTH-12: Làm mới phiên bằng Refresh Token hợp lệ (Xoay vòng token)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('TC-AUTH-12: Làm mới token thành công trả về 200 OK', function () {",
+                  "    pm.response.to.have.status(200);",
+                  "});",
+                  "",
+                  "pm.test('TC-AUTH-12: Cấp cặp accessToken và refreshToken mới (xoay vòng khác token cũ)', function () {",
+                  "    const body = pm.response.json();",
+                  "    const oldRefresh = pm.variables.get('refreshToken');",
+                  "    pm.expect(body.accessToken).to.be.a('string').and.not.empty;",
+                  "    pm.expect(body.refreshToken).to.be.a('string').with.lengthOf(43);",
+                  "    pm.expect(body.refreshToken).to.not.eql(oldRefresh);",
+                  "    pm.collectionVariables.set('rotatedAccessToken', body.accessToken);",
+                  "    pm.collectionVariables.set('rotatedRefreshToken', body.refreshToken);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "auth": {
+              "type": "noauth"
+            },
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"refreshToken\": \"{{refreshToken}}\"\n}"
+            },
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/auth/refresh",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "auth",
+                "refresh"
+              ]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "TC-AUTH-13: Đăng xuất thu hồi Refresh Token đang hoạt động",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('TC-AUTH-13: Đăng xuất thành công trả về 204 No Content', function () {",
+                  "    pm.response.to.have.status(204);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{rotatedAccessToken}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"refreshToken\": \"{{rotatedRefreshToken}}\"\n}"
+            },
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/auth/logout",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "auth",
+                "logout"
+              ]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "TC-AUTH-14: Từ chối Refresh Token đã hết hiệu lực / đã thu hồi",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('TC-AUTH-14: Refresh Token đã thu hồi bị từ chối với 401 Unauthorized', function () {",
+                  "    pm.response.to.have.status(401);",
+                  "});",
+                  "",
+                  "pm.test('TC-AUTH-14: Trả về ProblemDetails với type = auth-invalid-refresh', function () {",
+                  "    const problem = pm.response.json();",
+                  "    pm.expect(problem.status).to.eql(401);",
+                  "    pm.expect(problem.type).to.eql('auth-invalid-refresh');",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "auth": {
+              "type": "noauth"
+            },
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"refreshToken\": \"{{rotatedRefreshToken}}\"\n}"
+            },
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/auth/refresh",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "auth",
+                "refresh"
+              ]
+            }
+          },
+          "response": []
+        }
+      ]
+    }
+  ]
+}
