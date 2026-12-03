@@ -1,4 +1,5 @@
 using Microsoft.Extensions.DependencyInjection;
+using Renmei.Application.Features.Auditing;
 using Renmei.Application.Features.Auth;
 using Renmei.Application.Features.Kanji;
 using Renmei.Application.Features.KanjiAdmin;
@@ -14,6 +15,7 @@ public static class DependencyInjection
         services.AddScoped<IKanjiQueryService, KanjiQueryService>();
         services.AddScoped<IAdminKanjiService, AdminKanjiService>();
         services.AddScoped<IAdminUserService, AdminUserService>();
+        services.AddScoped<IAuditLogQueryService, AuditLogQueryService>();
         services.AddScoped<ITokenService, TokenService>();
         return services;
     }

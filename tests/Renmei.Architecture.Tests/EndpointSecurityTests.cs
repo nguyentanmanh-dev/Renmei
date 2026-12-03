@@ -92,6 +92,33 @@ public sealed class EndpointSecurityTests
     }
 
     [Fact]
+    [Trait("Requirement", "FR-013")]
+    [Trait("Requirement", "NFR-004")]
+    public void AdminAuditLogController_requires_AdminOnly_policy_and_exposes_no_mutation_endpoints()
+    {
+        var authorize = typeof(AdminAuditLogController)
+            .GetCustomAttributes(typeof(AuthorizeAttribute), inherit: true)
+            .Cast<AuthorizeAttribute>()
+            .SingleOrDefault();
+
+        Assert.NotNull(authorize);
+        Assert.Equal(AuthorizationPolicies.AdminOnly, authorize.Policy);
+
+        var actions = typeof(AdminAuditLogController)
+            .GetMethods(BindingFlags.Instance | BindingFlags.Public | BindingFlags.DeclaredOnly);
+
+        Assert.NotEmpty(actions);
+        foreach (var action in actions)
+        {
+            Assert.True(action.IsDefined(typeof(HttpGetAttribute), inherit: true));
+            Assert.False(action.IsDefined(typeof(HttpPostAttribute), inherit: true));
+            Assert.False(action.IsDefined(typeof(HttpPutAttribute), inherit: true));
+            Assert.False(action.IsDefined(typeof(HttpPatchAttribute), inherit: true));
+            Assert.False(action.IsDefined(typeof(HttpDeleteAttribute), inherit: true));
+        }
+    }
+
+    [Fact]
     [Trait("Requirement", "NFR-002")]
     public void All_admin_controllers_enforce_EditorOrAdmin_or_AdminOnly_policy_without_AllowAnonymous()
     {
