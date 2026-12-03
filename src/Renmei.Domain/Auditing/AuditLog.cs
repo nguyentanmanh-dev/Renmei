@@ -4,6 +4,8 @@ public class AuditLog
 {
     private AuditLog() { }
 
+    private const int MaxIpAddressLength = 45;
+
     public AuditLog(
         Guid? actorUserId,
         string action,
@@ -22,8 +24,19 @@ public class AuditLog
         EntityType = entityType.Trim();
         EntityId = entityId.Trim();
         DetailsJson = detailsJson;
-        IpAddress = ipAddress;
+        IpAddress = NormalizeIpAddress(ipAddress);
         CreatedAt = createdAtUtc;
+    }
+
+    private static string? NormalizeIpAddress(string? raw)
+    {
+        if (string.IsNullOrWhiteSpace(raw))
+        {
+            return null;
+        }
+
+        var trimmed = raw.Trim();
+        return trimmed.Length <= MaxIpAddressLength ? trimmed : trimmed[..MaxIpAddressLength];
     }
 
     public long Id { get; private set; }

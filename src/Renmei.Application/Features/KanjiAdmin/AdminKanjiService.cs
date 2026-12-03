@@ -1,11 +1,11 @@
+using System.Globalization;
 using System.Text;
 using System.Text.Json;
-using System.Text.Json.Serialization;
 using Microsoft.EntityFrameworkCore;
 using Renmei.Application.Abstractions;
 using Renmei.Application.Common;
+using Renmei.Application.Features.Auditing;
 using Renmei.Application.Features.Kanji;
-using Renmei.Domain.Auditing;
 using Renmei.Domain.Content;
 using Renmei.Domain.Enums;
 using Renmei.Domain.Exceptions;
@@ -19,13 +19,6 @@ public sealed class AdminKanjiService(
 {
     public const string DefaultSourceName = "Hình minh họa tự biên soạn";
     private const int MaxCollectionItems = 50;
-
-    private static readonly JsonSerializerOptions SnapshotJsonOptions = new()
-    {
-        PropertyNamingPolicy = JsonNamingPolicy.CamelCase,
-        Encoder = System.Text.Encodings.Web.JavaScriptEncoder.UnsafeRelaxedJsonEscaping,
-        Converters = { new JsonStringEnumConverter() }
-    };
 
     private readonly TimeProvider _clock = clock ?? TimeProvider.System;
 
@@ -402,17 +395,14 @@ public sealed class AdminKanjiService(
     }
 
     private void AddAuditLog(string action, int kanjiId, object details, DateTime nowUtc)
-    {
-        var detailsJson = JsonSerializer.Serialize(details, SnapshotJsonOptions);
-        db.AuditLogs.Add(new AuditLog(
-            currentUser.UserId,
+        => AuditLogRecorder.Stage(
+            db,
+            currentUser,
             action,
             "Kanji",
-            kanjiId.ToString(),
-            detailsJson,
-            currentUser.IpAddress,
-            nowUtc));
-    }
+            kanjiId.ToString(CultureInfo.InvariantCulture),
+            details,
+            nowUtc);
 
     private static string BuildRevisionSnapshotJson(Domain.Content.Kanji k)
     {
@@ -445,7 +435,7 @@ public sealed class AdminKanjiService(
                 .ToList()
         };
 
-        return JsonSerializer.Serialize(snapshot, SnapshotJsonOptions);
+        return JsonSerializer.Serialize(snapshot, AuditLogRecorder.SerializerOptions);
     }
 
     private static KanjiResult<KanjiAdminDetailDto> MapDomainException(DomainException ex) => ex.Code switch

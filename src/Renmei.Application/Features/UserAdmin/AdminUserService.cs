@@ -1,10 +1,8 @@
-using System.Text.Json;
-using System.Text.Json.Serialization;
 using Microsoft.EntityFrameworkCore;
 using Renmei.Application.Abstractions;
 using Renmei.Application.Common;
+using Renmei.Application.Features.Auditing;
 using Renmei.Application.Features.Auth;
-using Renmei.Domain.Auditing;
 using Renmei.Domain.Enums;
 using Renmei.Domain.Exceptions;
 using Renmei.Domain.Users;
@@ -17,13 +15,6 @@ public sealed class AdminUserService(
     ICurrentUser currentUser,
     TimeProvider? clock = null) : IAdminUserService
 {
-    private static readonly JsonSerializerOptions AuditJsonOptions = new()
-    {
-        PropertyNamingPolicy = JsonNamingPolicy.CamelCase,
-        Encoder = System.Text.Encodings.Web.JavaScriptEncoder.UnsafeRelaxedJsonEscaping,
-        Converters = { new JsonStringEnumConverter() }
-    };
-
     private readonly TimeProvider _clock = clock ?? TimeProvider.System;
 
     public async Task<PagedResult<AdminUserDto>> ListAsync(ListAdminUsersRequest request, CancellationToken ct)
@@ -247,17 +238,15 @@ public sealed class AdminUserService(
                 ct);
 
     private void AddAuditLog(Guid actorId, string action, Guid targetUserId, object details, DateTime nowUtc)
-    {
-        var detailsJson = JsonSerializer.Serialize(details, AuditJsonOptions);
-        db.AuditLogs.Add(new AuditLog(
-            actorId,
+        => AuditLogRecorder.Stage(
+            db,
+            currentUser,
             action,
             "User",
             targetUserId.ToString(),
-            detailsJson,
-            currentUser.IpAddress,
-            nowUtc));
-    }
+            details,
+            nowUtc,
+            explicitActorUserId: actorId);
 
     private static AdminUserDto MapToDto(User user, IReadOnlyDictionary<int, string> roleMap)
     {
