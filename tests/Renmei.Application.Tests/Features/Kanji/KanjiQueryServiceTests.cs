@@ -166,6 +166,11 @@ public sealed class KanjiQueryServiceTests
 
         var byMeaning = await sut.ListAsync(new ListKanjiRequest { Q = "mặt trời" }, CancellationToken.None);
         Assert.Equal(["日", "明"], byMeaning.Items.Select(x => x.Character));
+
+        // Chuỗi tiếng Việt dạng tổ hợp rời NFD vẫn được chuẩn hóa về NFC để khớp dữ liệu lưu trữ
+        var decomposedNfd = "nhật".Normalize(System.Text.NormalizationForm.FormD);
+        var byDecomposedHanViet = await sut.ListAsync(new ListKanjiRequest { Q = $"  {decomposedNfd}  " }, CancellationToken.None);
+        Assert.Equal(["日"], byDecomposedHanViet.Items.Select(x => x.Character));
     }
 
     [Fact]

@@ -9,14 +9,16 @@ public sealed class KanjiDomainTests
     private static readonly DateTime FixedNow = new(2026, 1, 1, 0, 0, 0, DateTimeKind.Utc);
 
     [Fact]
-    public void New_kanji_starts_in_Draft_status_version_1_with_expected_level_and_createdAt()
+    public void New_kanji_starts_in_Draft_status_version_1_with_expected_level_creator_and_createdAt()
     {
-        var k = new Kanji("学", 5, 1, null, FixedNow);
+        var creatorId = Guid.NewGuid();
+        var k = new Kanji("学", 5, 1, creatorId, FixedNow);
 
         Assert.Equal(KanjiStatus.Draft, k.Status);
         Assert.Equal(1, k.Version);
         Assert.Equal(5, k.JlptLevel);
         Assert.Equal("学", k.Character);
+        Assert.Equal(creatorId, k.CreatedBy);
         Assert.Equal(FixedNow, k.CreatedAt);
     }
 

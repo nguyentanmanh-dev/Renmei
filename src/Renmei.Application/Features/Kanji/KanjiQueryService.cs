@@ -1,3 +1,4 @@
+using System.Text;
 using Microsoft.EntityFrameworkCore;
 using Renmei.Application.Abstractions;
 using Renmei.Application.Common;
@@ -27,7 +28,7 @@ public sealed class KanjiQueryService(IApplicationDbContext db, ICurrentUser? cu
 
         if (!string.IsNullOrWhiteSpace(request.Q))
         {
-            var term = request.Q.Trim();
+            var term = request.Q.Trim().Normalize(NormalizationForm.FormC);
             query = term.EnumerateRunes().Count() == 1
                 ? query.Where(k => k.Character == term)
                 : query.Where(k => k.Meanings.Any(m => m.Text.Contains(term)));

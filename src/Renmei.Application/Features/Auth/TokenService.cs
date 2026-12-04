@@ -12,9 +12,15 @@ public sealed class TokenService(
     IAccessTokenGenerator accessTokens,
     IOptions<TokenOptions> tokenOptions,
     TimeProvider clock,
-    ILogger<TokenService> logger) : ITokenService
+    ILogger<TokenService> logger,
+    ICurrentUser? currentUser = null) : ITokenService
 {
-    public async Task<AuthResponseDto> IssueAsync(User user, CancellationToken ct)
+    private const int MaxIpLength = 50;
+
+    public Task<AuthResponseDto> IssueAsync(User user, CancellationToken ct)
+        => IssueCoreAsync(user, tokenFamilyId: null, ct);
+
+    private async Task<AuthResponseDto> IssueCoreAsync(User user, Guid? tokenFamilyId, CancellationToken ct)
     {
         ArgumentNullException.ThrowIfNull(user);
 
@@ -22,9 +28,16 @@ public sealed class TokenService(
         var access = accessTokens.Generate(user.Id, roleNames);
 
         var (rawRefresh, refreshHash) = RefreshTokenSecrets.Generate();
-        var refreshExpires = clock.GetUtcNow().UtcDateTime.AddDays(tokenOptions.Value.RefreshTokenDays);
+        var nowUtc = clock.GetUtcNow().UtcDateTime;
+        var refreshExpires = nowUtc.AddDays(tokenOptions.Value.RefreshTokenDays);
 
-        var entity = new RefreshToken(user.Id, refreshHash, refreshExpires);
+        var entity = new RefreshToken(
+            user.Id,
+            refreshHash,
+            refreshExpires,
+            createdAtUtc: nowUtc,
+            tokenFamilyId: tokenFamilyId,
+            createdByIp: NormalizeIp(currentUser?.IpAddress));
         await store.AddAsync(entity, ct);
 
         var profile = new UserProfileDto(user.Id, user.Email, user.DisplayName, roleNames);
@@ -73,7 +86,7 @@ public sealed class TokenService(
             return Invalid();
         }
 
-        return new(await IssueAsync(user, ct));
+        return new(await IssueCoreAsync(user, rec.TokenFamilyId, ct));
     }
 
     public async Task RevokeAsync(string rawToken, CancellationToken ct)
@@ -106,6 +119,17 @@ public sealed class TokenService(
             .OrderBy(r => r.Id)
             .Select(r => r.Name)
             .ToListAsync(ct);
+    }
+
+    private static string? NormalizeIp(string? raw)
+    {
+        if (string.IsNullOrWhiteSpace(raw))
+        {
+            return null;
+        }
+
+        var trimmed = raw.Trim();
+        return trimmed.Length <= MaxIpLength ? trimmed : trimmed[..MaxIpLength];
     }
 
     private static AuthResult<AuthResponseDto> Invalid()

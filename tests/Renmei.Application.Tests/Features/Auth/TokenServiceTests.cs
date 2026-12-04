@@ -97,7 +97,7 @@ public sealed class TokenServiceTests
         var tokOpts = Options.Create(new TokenOptions { AccessTokenMinutes = 15, RefreshTokenDays = 30, ReuseGraceSeconds = 10 });
         var generator = new JwtAccessTokenGenerator(jwtOpts, tokOpts, clock);
 
-        return (new TokenService(db, store, generator, tokOpts, clock, logger), store, clock, logger);
+        return (new TokenService(db, store, generator, tokOpts, clock, logger, new StubCurrentUser()), store, clock, logger);
     }
 
     private static async Task<User> SeedUserAsync(TestDb db, string email = "learner@renmei.vn", UserStatus status = UserStatus.Active)
@@ -158,6 +158,10 @@ public sealed class TokenServiceTests
         Assert.NotEqual(first.RefreshToken, second.Value!.RefreshToken);
         Assert.NotNull(store.Tokens[0].RevokedAt);
         Assert.Null(store.Tokens[1].RevokedAt);
+        Assert.Equal(t0.UtcDateTime, store.Tokens[0].CreatedAt);
+        Assert.Equal(t0.AddMinutes(5).UtcDateTime, store.Tokens[1].CreatedAt);
+        Assert.Equal("127.0.0.1", store.Tokens[0].CreatedByIp);
+        Assert.Equal(store.Tokens[0].TokenFamilyId, store.Tokens[1].TokenFamilyId);
 
         Assert.Equal(AuthError.InvalidRefreshToken, (await sut.RefreshAsync("", CancellationToken.None)).Error);
         Assert.Equal(AuthError.InvalidRefreshToken, (await sut.RefreshAsync("non-existent-token", CancellationToken.None)).Error);

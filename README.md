@@ -1,10 +1,46 @@
-## Clean Architecture
+# Renmei Backend (`.NET 10` Clean Architecture)
 
-Solution `Renmei.Backend.slnx` tách biệt hoàn toàn Backend và công cụ `Importer` với ứng dụng Mobile (.NET MAUI) để đảm bảo CI độc lập và nhanh gọn:
+Hệ thống Backend Web API và công cụ nạp học liệu `Importer` cho ứng dụng học Kanji lặp lại ngắt quãng **Renmei** (Release 1).
+
+## 1. Kiến trúc Solution (`Renmei.Backend.slnx`)
+
+Solution tách biệt độc lập Backend & CLI `Importer` với ứng dụng di động (`.NET MAUI`) để đảm bảo kiểm thử tự động và CI nhanh, chặt chẽ (`TreatWarningsAsErrors=true` ở cấu hình `Release`):
 
 ```text
-Renmei.WebApi (Presentation: Controllers, Filters, Program.cs)
-     ├──► Renmei.Application: Use Cases, Interfaces, DTOs ──► Renmei.Domain: Entities, Pure Rules
-     └──► Renmei.Infrastructure: EF Core DbContext, Security, Seeding, TimeProvider ──┘
-Importer (CLI Pipeline: ContentSourceLoader, KanjiImportValidator, ReportWriter)
+Renmei.WebApi (Presentation: Controllers /api/v1/*, JWT & RBAC Policies, Serilog, ProblemDetails)
+     ├──► Renmei.Application (Use Cases: Auth, Kanji, KanjiAdmin, UserAdmin, Auditing, DTOs)
+     │         └──► Renmei.Domain (Entities, Value Rules, DomainException — không phụ thuộc hạ tầng)
+     └──► Renmei.Infrastructure (EF Core SQL Server, Migrations, PBKDF2-SHA512, JWT, Seeding)
+Importer (CLI Pipeline: Kiểm tra bản quyền nguồn, đối chiếu Hán Việt & nạp Kanji)
 ```
+
+### Các dự án kiểm thử (`tests/`)
+- `Renmei.Domain.Tests`: Kiểm thử bất biến thực thể `Kanji`, `User`, `UserKanjiProgress`, `ReviewQuality`.
+- `Renmei.Application.Tests`: Kiểm thử dịch vụ `AuthService`, `TokenService`, `KanjiQueryService`, `AdminKanjiService`, `AdminUserService`, `AuditLogQueryService`.
+- `Renmei.Infrastructure.Tests`: Kiểm thử `JwtAccessTokenGenerator`, `IdentityPasswordHasher` (`210k` vòng), `AdminSeeder`.
+- `Renmei.Architecture.Tests`: Kiểm thử ranh giới Clean Architecture, khóa phiên bản `.NET 10`, bảo mật Endpoint/Policy, Serilog redaction và tích hợp HTTP toàn luồng.
+- `Importer.Tests`: Kiểm thử bộ nạp và xác thực bản quyền học liệu Kanji.
+- `Postman/`: Bộ Postman Collection v2.1 kiểm thử vòng đời xác thực & JWT.
+
+## 2. Khởi chạy & Kiểm thử nhanh
+
+```powershell
+# Khôi phục gói, biên dịch Release (cảnh báo = lỗi) và chạy toàn bộ bộ test
+dotnet restore Renmei.Backend.slnx
+dotnet build Renmei.Backend.slnx -c Release --no-restore
+dotnet test Renmei.Backend.slnx -c Release --no-build
+
+# Cấu hình User Secrets cho môi trường phát triển cục bộ
+dotnet user-secrets set "Jwt:Issuer" "renmei-api" --project src/Renmei.WebApi
+dotnet user-secrets set "Jwt:Audience" "renmei-clients" --project src/Renmei.WebApi
+dotnet user-secrets set "Jwt:SigningKey" "<base64-key-toi-thieu-32-bytes>" --project src/Renmei.WebApi
+
+# Chạy API tại http://localhost:5000
+dotnet run --project src/Renmei.WebApi --launch-profile http
+
+# Chạy Importer kiểm chứng bộ 80 chữ Kanji N5 đã duyệt
+dotnet run --project src/Importer
+```
+
+## 3. Tài liệu dự án
+Xem mục lục đầy đủ SRS, SDD, ERD, OpenAPI (`learner.yaml`, `admin.yaml`), ADRs (`ADR-001`..`ADR-007`), Ma trận truy vết (`rtm.md`) và các biên bản cổng/Go-No-Go tại [`docs/README.md`](docs/README.md).
