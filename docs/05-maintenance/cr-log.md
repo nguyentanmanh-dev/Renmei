@@ -4,7 +4,7 @@
 
 ## 1. Quy tắc quản lý thay đổi sau đóng băng
 
-- **Mốc đóng băng thiết kế R1 Baseline:** `17-11-2026`, Cổng [R1-G2.md](file:///C:/Users/LENOVO/.gemini/antigravity/worktrees/Renmei(APP)/kiem_tra_dong_bo_code/docs/gates/R1-G2.md), Tag Git: `r1-design-frozen`.
+- **Mốc đóng băng thiết kế R1 Baseline:** `17-11-2026`, Cổng [R1-G2.md](../gates/R1-G2.md), Tag Git: `r1-design-frozen`.
 - **Phân tầng thay đổi:**
   - **Tầng 1 — Không đổi hành vi/hợp đồng:** Sửa lỗi chính tả, cú pháp YAML, bổ sung ví dụ minh họa, thêm ghi chú giải thích hoặc sửa lỗi code để khớp thiết kế đã duyệt -> Thực hiện trực tiếp qua PR.
   - **Tầng 2 — Đổi hành vi hoặc hợp đồng:** Thêm, xóa, sửa bảng, cột, kiểu dữ liệu, endpoint OpenAPI, mã lỗi hoặc luật nghiệp vụ -> Bắt buộc tạo mã **CR-xxx** trong tệp này, đánh giá tác động và cập nhật đồng bộ `srs.md`, `sdd.md`, `schema.sql`, `OpenAPI` và `rtm.md`.

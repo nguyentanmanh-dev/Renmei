@@ -9,7 +9,7 @@
 - **`03-testing/`**: Kế hoạch kiểm thử (`test-plan.md`), test cases và báo cáo kiểm thử.
 - **`04-deployment/`**: Hướng dẫn vận hành (`runbook.md`) và Release Notes.
 - **`05-maintenance/`**: Quản lý thay đổi (`cr-log.md`), theo dõi lỗi (`bug-log.md`) và nhật ký cập nhật dữ liệu (`data-update-log.md`).
-- **`gates/`**: Biên bản nghiệm thu qua các cổng (`R1-G1.md`, `R1-G2.md`, `go-no-go-thang-1.md`).
+- **`gates/`**: Biên bản nghiệm thu qua các cổng (`R1-G1.md`, `R1-G2.md`, `go-no-go-thang-1.md`, `go-no-go-thang-2.md`).
 - **`rtm.md`**: Ma trận truy vết yêu cầu.
 
 ## 2. Quy ước Đặt mã truy vết

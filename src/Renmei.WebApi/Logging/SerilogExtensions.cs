@@ -87,6 +87,7 @@ public static class SerilogExtensions
 
         app.UseSerilogRequestLogging(options =>
         {
+            options.Logger = app.ApplicationServices.GetService<Serilog.ILogger>();
             options.MessageTemplate = "HTTP {RequestMethod} {RequestPath} responded {StatusCode} in {Elapsed:0.0000} ms";
 
             options.GetLevel = static (httpContext, _, ex) =>
