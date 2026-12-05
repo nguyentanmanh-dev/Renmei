@@ -1,3 +1,4 @@
+using FluentValidation;
 using Microsoft.Extensions.DependencyInjection;
 using Renmei.Application.Features.Auditing;
 using Renmei.Application.Features.Auth;
@@ -11,6 +12,10 @@ public static class DependencyInjection
 {
     public static IServiceCollection AddApplication(this IServiceCollection services)
     {
+        ArgumentNullException.ThrowIfNull(services);
+
+        services.AddValidatorsFromAssembly(typeof(DependencyInjection).Assembly);
+
         services.AddScoped<IAuthService, AuthService>();
         services.AddScoped<IKanjiQueryService, KanjiQueryService>();
         services.AddScoped<IAdminKanjiService, AdminKanjiService>();

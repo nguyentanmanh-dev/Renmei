@@ -1,6 +1,7 @@
 using System.Globalization;
 using System.Text;
 using System.Text.Json;
+using FluentValidation;
 using Microsoft.EntityFrameworkCore;
 using Renmei.Application.Abstractions;
 using Renmei.Application.Common;
@@ -15,12 +16,13 @@ namespace Renmei.Application.Features.KanjiAdmin;
 public sealed class AdminKanjiService(
     IApplicationDbContext db,
     ICurrentUser currentUser,
-    TimeProvider? clock = null) : IAdminKanjiService
+    TimeProvider? clock = null,
+    IValidator<SaveKanjiRequest>? requestValidator = null) : IAdminKanjiService
 {
     public const string DefaultSourceName = "Hình minh họa tự biên soạn";
-    private const int MaxCollectionItems = 50;
 
     private readonly TimeProvider _clock = clock ?? TimeProvider.System;
+    private readonly IValidator<SaveKanjiRequest> _requestValidator = requestValidator ?? new SaveKanjiRequestValidator();
 
     public async Task<PagedResult<AdminKanjiSummaryDto>> ListAsync(ListAdminKanjiRequest request, CancellationToken ct)
     {
@@ -488,90 +490,10 @@ public sealed class AdminKanjiService(
         k.ReplaceExampleWords(examples);
     }
 
-    private static string? ValidateRequest(SaveKanjiRequest r)
+    private string? ValidateRequest(SaveKanjiRequest r)
     {
-        var ch = NormalizeText(r.Character);
-        if (string.IsNullOrEmpty(ch) || ch.Any(char.IsWhiteSpace) || ch.EnumerateRunes().Count() != 1)
-        {
-            return "Character must be a single non-whitespace Unicode rune.";
-        }
-
-        if (r.JlptLevel is < 1 or > 5)
-        {
-            return "JlptLevel must be between 1 and 5.";
-        }
-
-        if (r.StrokeCount is <= 0)
-        {
-            return "StrokeCount must be greater than 0.";
-        }
-
-        if (r.Radical is { Length: > 4 } || r.MnemonicVi is { Length: > 500 })
-        {
-            return "Radical or MnemonicVi exceeds maximum length.";
-        }
-
-        if (!IsSafeMediaUrl(r.MnemonicImageUrl) || !IsSafeMediaUrl(r.StrokeOrderAnimationUrl) || !IsSafeMediaUrl(r.AudioUrl))
-        {
-            return "Media URLs must be relative paths or https URLs up to 500 characters.";
-        }
-
-        if ((r.Readings?.Count ?? 0) > MaxCollectionItems
-            || (r.Meanings?.Count ?? 0) > MaxCollectionItems
-            || (r.ExampleWords?.Count ?? 0) > MaxCollectionItems)
-        {
-            return $"Child collections cannot exceed {MaxCollectionItems} items.";
-        }
-
-        if (r.Readings is not null && r.Readings.Any(x => !Enum.IsDefined(x.Type) || string.IsNullOrWhiteSpace(x.Kana) || x.Kana.Trim().Length > 50))
-        {
-            return "Each reading requires valid Type (On/Kun) and non-empty Kana up to 50 characters.";
-        }
-
-        if (r.Meanings is not null)
-        {
-            foreach (var m in r.Meanings)
-            {
-                var lang = m.Language?.Trim().ToLowerInvariant();
-                if (!Enum.IsDefined(m.Type) || lang is not ("vi" or "en") || string.IsNullOrWhiteSpace(m.Text) || m.Text.Trim().Length > 300)
-                {
-                    return "Each meaning requires Language ('vi' or 'en'), valid Type, and non-empty Text up to 300 characters.";
-                }
-            }
-        }
-
-        if (r.ExampleWords is not null && r.ExampleWords.Any(e =>
-            string.IsNullOrWhiteSpace(e.Word) || e.Word.Trim().Length > 100
-            || string.IsNullOrWhiteSpace(e.Reading) || e.Reading.Trim().Length > 100
-            || string.IsNullOrWhiteSpace(e.MeaningVi) || e.MeaningVi.Trim().Length > 300
-            || (e.SentenceJa is not null && e.SentenceJa.Trim().Length > 500)))
-        {
-            return "Each example word requires non-empty Word (<=100), Reading (<=100), MeaningVi (<=300), and optional SentenceJa (<=500).";
-        }
-
-        return null;
-    }
-
-    private static bool IsSafeMediaUrl(string? url)
-    {
-        if (string.IsNullOrWhiteSpace(url))
-        {
-            return true;
-        }
-
-        var trimmed = url.Trim();
-        if (trimmed.Length > 500)
-        {
-            return false;
-        }
-
-        if (trimmed.StartsWith('/') && !trimmed.StartsWith("//", StringComparison.Ordinal))
-        {
-            return true;
-        }
-
-        return Uri.TryCreate(trimmed, UriKind.Absolute, out var uri)
-               && string.Equals(uri.Scheme, Uri.UriSchemeHttps, StringComparison.OrdinalIgnoreCase);
+        var result = _requestValidator.Validate(r);
+        return result.IsValid ? null : result.Errors[0].ErrorMessage;
     }
 
     private static string? NormalizeText(string? value)

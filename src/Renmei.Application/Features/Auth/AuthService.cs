@@ -1,3 +1,4 @@
+using FluentValidation;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
 using Renmei.Application.Abstractions;
@@ -10,25 +11,24 @@ public sealed class AuthService(
     IApplicationDbContext db,
     IPasswordHasher hasher,
     TimeProvider clock,
-    ILogger<AuthService> logger) : IAuthService
+    ILogger<AuthService> logger,
+    IValidator<RegisterCommand>? registerValidator = null) : IAuthService
 {
     private readonly Lazy<string> _dummyHash = new(() => hasher.Hash("dummy-password-not-used-for-timing"));
+    private readonly IValidator<RegisterCommand> _registerValidator = registerValidator ?? new RegisterCommandValidator();
 
     public async Task<AuthResult<Guid>> RegisterAsync(RegisterCommand command, CancellationToken ct)
     {
         ArgumentNullException.ThrowIfNull(command);
 
-        var email = NormalizeEmail(command.Email);
-        if (!IsAcceptableEmail(email) || !IsAcceptablePassword(command.Password))
+        var validation = await _registerValidator.ValidateAsync(command, ct);
+        if (!validation.IsValid)
         {
             return new(default, AuthError.InvalidInput);
         }
 
+        var email = NormalizeEmail(command.Email);
         var displayName = string.IsNullOrWhiteSpace(command.DisplayName) ? null : command.DisplayName.Trim();
-        if (displayName is { Length: > 100 })
-        {
-            return new(default, AuthError.InvalidInput);
-        }
 
         if (await db.Users.AnyAsync(u => u.Email == email, ct))
         {
@@ -100,26 +100,6 @@ public sealed class AuthService(
 
     private static string NormalizeEmail(string? email)
         => string.IsNullOrWhiteSpace(email) ? string.Empty : email.Trim().ToLowerInvariant();
-
-    private static bool IsAcceptableEmail(string email)
-    {
-        if (email.Length is < 3 or > 256 || email.Any(char.IsWhiteSpace))
-        {
-            return false;
-        }
-
-        var atIndex = email.IndexOf('@');
-        if (atIndex <= 0 || atIndex != email.LastIndexOf('@') || atIndex == email.Length - 1)
-        {
-            return false;
-        }
-
-        var domain = email[(atIndex + 1)..];
-        return domain.Contains('.') && !domain.StartsWith('.') && !domain.EndsWith('.');
-    }
-
-    private static bool IsAcceptablePassword(string? password)
-        => password is not null && password.Length is >= 8 and <= 128;
 
     private static bool IsUniqueConstraintViolation(DbUpdateException ex)
         => ex.InnerException?.Message.Contains("2601", StringComparison.Ordinal) == true

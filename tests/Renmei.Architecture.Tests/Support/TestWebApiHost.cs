@@ -25,8 +25,10 @@ using Renmei.Infrastructure.Persistence;
 using Renmei.Infrastructure.Security;
 using Renmei.WebApi.Common;
 using Renmei.WebApi.Controllers;
+using Renmei.WebApi.ErrorHandling;
 using Renmei.WebApi.Logging;
 using Renmei.WebApi.Services;
+using Microsoft.AspNetCore.Routing;
 using Serilog;
 using Serilog.Core;
 
@@ -79,13 +81,19 @@ internal sealed class TestWebApiHost : IAsyncDisposable
         SigningKey = signingKey;
     }
 
-    public static async Task<TestWebApiHost> StartAsync(ILogEventSink? logSink = null)
+    public static async Task<TestWebApiHost> StartAsync(
+        ILogEventSink? logSink = null,
+        Action<IEndpointRouteBuilder>? configureEndpoints = null,
+        string environmentName = "Production")
     {
         var signingKey = Convert.ToBase64String(RandomNumberGenerator.GetBytes(48));
         var dbName = $"renmei-test-host-{Guid.NewGuid()}";
         var rowVersionInterceptor = new InMemoryRowVersionInterceptor();
 
-        var builder = WebApplication.CreateBuilder();
+        var builder = WebApplication.CreateBuilder(new WebApplicationOptions
+        {
+            EnvironmentName = environmentName
+        });
         builder.WebHost.UseUrls("http://127.0.0.1:0");
         builder.Configuration.AddInMemoryCollection(new Dictionary<string, string?>
         {
@@ -124,19 +132,11 @@ internal sealed class TestWebApiHost : IAsyncDisposable
         builder.Services.AddSingleton<IAccessTokenGenerator, JwtAccessTokenGenerator>();
         builder.Services.AddScoped<IRefreshTokenStore, RefreshTokenStore>();
 
-        builder.Services.AddProblemDetails(options =>
-        {
-            options.CustomizeProblemDetails = ctx =>
-            {
-                if (CorrelationIdMiddleware.GetCorrelationId(ctx.HttpContext) is { Length: > 0 } cid)
-                {
-                    ctx.ProblemDetails.Extensions["correlationId"] = cid;
-                }
-            };
-        });
+        builder.Services.AddRenmeiErrorHandling();
         builder.Services.AddHealthChecks();
         builder.Services.AddControllers()
             .AddApplicationPart(typeof(AuthController).Assembly)
+            .AddRenmeiValidation()
             .AddJsonOptions(o => o.JsonSerializerOptions.Converters.Add(new JsonStringEnumConverter()));
         builder.Services.AddHttpContextAccessor();
         builder.Services.AddScoped<ICurrentUser, CurrentUser>();
@@ -152,6 +152,7 @@ internal sealed class TestWebApiHost : IAsyncDisposable
         app.UseAuthorization();
         app.MapHealthChecks("/health");
         app.MapControllers();
+        configureEndpoints?.Invoke(app);
 
         await app.StartAsync();
 

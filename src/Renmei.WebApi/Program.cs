@@ -4,6 +4,7 @@ using Renmei.Application;
 using Renmei.Application.Abstractions;
 using Renmei.Infrastructure;
 using Renmei.WebApi.Common;
+using Renmei.WebApi.ErrorHandling;
 using Renmei.WebApi.Logging;
 using Renmei.WebApi.Services;
 using Serilog;
@@ -28,19 +29,11 @@ try
 
     builder.Services.AddApplication();
     builder.Services.AddInfrastructure(builder.Configuration);
-    builder.Services.AddProblemDetails(options =>
-    {
-        options.CustomizeProblemDetails = ctx =>
-        {
-            if (CorrelationIdMiddleware.GetCorrelationId(ctx.HttpContext) is { Length: > 0 } correlationId)
-            {
-                ctx.ProblemDetails.Extensions["correlationId"] = correlationId;
-            }
-        };
-    });
+    builder.Services.AddRenmeiErrorHandling();
     builder.Services.AddHealthChecks();
     builder.Services.AddOpenApi();
     builder.Services.AddControllers()
+        .AddRenmeiValidation()
         .AddJsonOptions(o => o.JsonSerializerOptions.Converters.Add(new JsonStringEnumConverter()));
     builder.Services.AddHttpContextAccessor();
     builder.Services.AddScoped<ICurrentUser, CurrentUser>();

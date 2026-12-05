@@ -1,4 +1,5 @@
 ﻿using System.Security.Cryptography;
+using FluentValidation;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Options;
@@ -51,5 +52,17 @@ public sealed class DependencyInjectionTests
         Assert.NotNull(sp.GetRequiredService<IAdminKanjiService>());
         Assert.NotNull(sp.GetRequiredService<IAdminUserService>());
         Assert.NotNull(sp.GetRequiredService<IAuditLogQueryService>());
+
+        Assert.NotNull(sp.GetRequiredService<IValidator<RegisterRequest>>());
+        Assert.NotNull(sp.GetRequiredService<IValidator<RegisterCommand>>());
+        Assert.NotNull(sp.GetRequiredService<IValidator<LoginRequest>>());
+        Assert.NotNull(sp.GetRequiredService<IValidator<RefreshRequest>>());
+        Assert.NotNull(sp.GetRequiredService<IValidator<ListKanjiRequest>>());
+        Assert.NotNull(sp.GetRequiredService<IValidator<ListAdminKanjiRequest>>());
+        Assert.NotNull(sp.GetRequiredService<IValidator<SaveKanjiRequest>>());
+        Assert.NotNull(sp.GetRequiredService<IValidator<ListAdminUsersRequest>>());
+        Assert.NotNull(sp.GetRequiredService<IValidator<UpdateUserRolesRequest>>());
+        Assert.NotNull(sp.GetRequiredService<IValidator<UpdateUserStatusRequest>>());
+        Assert.NotNull(sp.GetRequiredService<IValidator<ListAuditLogsRequest>>());
     }
 }
