@@ -104,4 +104,24 @@ public sealed class JwtAndSecretsTests
         });
         Assert.False(tamperedResult.IsValid);
     }
+
+    [Fact]
+    [Trait("Requirement", "NFR-002")]
+    public void JwtAccessTokenGenerator_generates_unique_jti_supports_empty_roles_and_rejects_malformed_base64_key()
+    {
+        Assert.Throws<FormatException>(() => CreateGenerator(key: "not-valid-base64!!!"));
+
+        var sut = CreateGenerator(minutes: 10);
+        var userId = Guid.NewGuid();
+        var t1 = sut.Generate(userId, []);
+        var t2 = sut.Generate(userId, []);
+
+        var handler = new JsonWebTokenHandler();
+        var jwt1 = handler.ReadJsonWebToken(t1.Token);
+        var jwt2 = handler.ReadJsonWebToken(t2.Token);
+
+        Assert.NotEqual(jwt1.Id, jwt2.Id);
+        Assert.DoesNotContain(jwt1.Claims, c => c.Type == "role");
+        Assert.Equal(600, t1.ExpiresInSeconds);
+    }
 }

@@ -122,5 +122,48 @@ public sealed class UserDomainTests
         learner.SoftDelete(learner.Id, FixedNow);
         Assert.Equal(UserStatus.Deleted, learner.Status);
         Assert.Equal(FixedNow, learner.DeletedAt);
+
+        // Gọi SoftDelete lặp lại giữ nguyên dấu thời gian DeletedAt ban đầu
+        learner.SoftDelete(learner.Id, FixedNow.AddHours(5));
+        Assert.Equal(FixedNow, learner.DeletedAt);
+    }
+
+    [Fact]
+    [Trait("Requirement", "FR-001")]
+    [Trait("Requirement", "NFR-002")]
+    public void Constructor_guards_required_fields_and_ChangePasswordHash_validates_non_empty_hash()
+    {
+        Assert.Throws<ArgumentException>(() => new User("", "hash", null, "UTC", FixedNow));
+        Assert.Throws<ArgumentException>(() => new User("user@renmei.vn", "   ", null, "UTC", FixedNow));
+        Assert.Throws<ArgumentException>(() => new User("user@renmei.vn", "hash", null, "", FixedNow));
+
+        var user = new User("  user@renmei.vn  ", "initial-hash", "  Minh Anh  ", "Asia/Ho_Chi_Minh", FixedNow);
+        Assert.Equal("user@renmei.vn", user.Email);
+        Assert.Equal("Minh Anh", user.DisplayName);
+
+        user.ChangePasswordHash("upgraded-hash");
+        Assert.Equal("upgraded-hash", user.PasswordHash);
+
+        var ex = Assert.Throws<DomainException>(() => user.ChangePasswordHash("   "));
+        Assert.Equal("auth-invalid-password-hash", ex.Code);
+    }
+
+    [Fact]
+    [Trait("Requirement", "FR-011")]
+    public void Admin_and_delete_operations_require_non_empty_actor_identity()
+    {
+        var user = new User("learner@renmei.vn", "hash", "Learner", FixedNow, emailConfirmed: false);
+        user.AddRole(RoleIds.User);
+
+        var statusEx = Assert.Throws<DomainException>(() => user.UpdateStatusByAdmin(UserStatus.Locked, Guid.Empty));
+        Assert.Equal("admin-actor-required", statusEx.Code);
+
+        var rolesEx = Assert.Throws<DomainException>(() => user.ReplaceRolesByAdmin([RoleIds.Editor], Guid.Empty));
+        Assert.Equal("admin-actor-required", rolesEx.Code);
+
+        Assert.Throws<ArgumentNullException>(() => user.ReplaceRolesByAdmin(null!, Guid.NewGuid()));
+
+        var deleteEx = Assert.Throws<DomainException>(() => user.SoftDelete(Guid.Empty, FixedNow));
+        Assert.Equal("user-actor-required", deleteEx.Code);
     }
 }

@@ -2,6 +2,8 @@ using System.Security.Cryptography;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
+using Microsoft.IdentityModel.JsonWebTokens;
+using Renmei.Application.Abstractions;
 using Renmei.Application.Features.Auth;
 using Renmei.Application.Tests.Support;
 using Renmei.Domain.Enums;
@@ -265,6 +267,113 @@ public sealed class TokenServiceTests
         }
 
         Assert.Equal(AuthError.InvalidRefreshToken, (await sut.RefreshAsync(t2.RefreshToken, CancellationToken.None)).Error);
+        Assert.All(store.Tokens, t => Assert.NotNull(t.RevokedAt));
+    }
+
+    private sealed class CustomCurrentUser(Guid? userId, string? ipAddress) : ICurrentUser
+    {
+        public Guid? UserId => userId;
+        public string? IpAddress => ipAddress;
+    }
+
+    [Fact]
+    [Trait("Requirement", "FR-001")]
+    [Trait("Requirement", "NFR-002")]
+    public async Task IssueAsync_resolves_sorted_roles_handles_roleless_user_and_bounds_CreatedByIp()
+    {
+        var db = new TestDb();
+        var t0 = new DateTimeOffset(2026, 12, 6, 9, 0, 0, TimeSpan.Zero);
+
+        User multiRoleUser;
+        User rolelessUser;
+        await using (var seed = db.NewContext())
+        {
+            await seed.Database.EnsureCreatedAsync();
+            multiRoleUser = new User("multi@renmei.vn", "hash", "Multi", t0.UtcDateTime, true);
+            multiRoleUser.AddRole(RoleIds.Admin);
+            multiRoleUser.AddRole(RoleIds.User);
+            multiRoleUser.AddRole(RoleIds.Editor);
+
+            rolelessUser = new User("norole@renmei.vn", "hash", null, t0.UtcDateTime, false);
+            seed.Users.AddRange(multiRoleUser, rolelessUser);
+            await seed.SaveChangesAsync();
+        }
+
+        // Thêm bản ghi trùng trong bộ nhớ sau khi detach để kiểm chứng .Distinct() trong ResolveUserRoleNamesAsync
+        multiRoleUser.AddRole(RoleIds.Editor);
+
+        await using var ctx = db.NewContext();
+        var store = new ThreadSafeFakeRefreshTokenStore();
+        var clock = new MutableTimeProvider(t0);
+        var logger = new CapturingLogger<TokenService>();
+        var jwtOpts = Options.Create(new JwtOptions { Issuer = "renmei-api", Audience = "renmei-clients", SigningKey = SigningKey });
+        var tokOpts = Options.Create(new TokenOptions { AccessTokenMinutes = 15, RefreshTokenDays = 7, ReuseGraceSeconds = 10 });
+        var generator = new JwtAccessTokenGenerator(jwtOpts, tokOpts, clock);
+
+        var oversizedIp = "  " + new string('9', 65) + "  ";
+        var sutWithLongIp = new TokenService(ctx, store, generator, tokOpts, clock, logger, new CustomCurrentUser(multiRoleUser.Id, oversizedIp));
+
+        await Assert.ThrowsAsync<ArgumentNullException>(() => sutWithLongIp.IssueAsync(null!, CancellationToken.None));
+
+        var multiIssued = await sutWithLongIp.IssueAsync(multiRoleUser, CancellationToken.None);
+        Assert.Equal(["User", "Editor", "Admin"], multiIssued.User.Roles);
+        var jwt = new JsonWebTokenHandler().ReadJsonWebToken(multiIssued.AccessToken);
+        Assert.Equal(["User", "Editor", "Admin"], jwt.Claims.Where(c => c.Type == "role").Select(c => c.Value));
+        Assert.Equal(50, store.Tokens[0].CreatedByIp!.Length);
+
+        var sutWithoutCurrentUser = new TokenService(ctx, store, generator, tokOpts, clock, logger, currentUser: null);
+        var rolelessIssued = await sutWithoutCurrentUser.IssueAsync(rolelessUser, CancellationToken.None);
+        Assert.Empty(rolelessIssued.User.Roles);
+        Assert.Null(store.Tokens[1].CreatedByIp);
+    }
+
+    [Fact]
+    [Trait("Requirement", "FR-001")]
+    [Trait("Requirement", "NFR-002")]
+    public async Task RefreshAsync_enforces_exact_expiry_and_grace_boundaries_trims_input_and_revokes_for_deleted_user()
+    {
+        var db = new TestDb();
+        var user = await SeedUserAsync(db);
+        var t0 = new DateTimeOffset(2026, 12, 6, 9, 0, 0, TimeSpan.Zero);
+
+        await using var ctx = db.NewContext();
+        var (sut, store, clock, logger) = CreateSut(ctx, t0);
+
+        // 1. Đúng mốc hết hạn 30 ngày (ExpiresAt <= now) -> từ chối
+        var expiringToken = await sut.IssueAsync(user, CancellationToken.None);
+        clock.Current = t0.AddDays(30);
+        Assert.Equal(AuthError.InvalidRefreshToken, (await sut.RefreshAsync(expiringToken.RefreshToken, CancellationToken.None)).Error);
+
+        // 2. Xoay vòng với khoảng trắng đầu/cuối + kiểm tra biên chính xác ReuseGraceSeconds = 10s
+        clock.Current = t0.AddDays(31);
+        var baseTime = clock.Current;
+        var fresh = await sut.IssueAsync(user, CancellationToken.None);
+        var rotated = await sut.RefreshAsync($"  {fresh.RefreshToken}  ", CancellationToken.None);
+        Assert.True(rotated.IsSuccess);
+
+        // Đúng 10s (<= ReuseGraceSeconds): từ chối nhưng chưa thu hồi nhánh token mới
+        clock.Current = baseTime.AddSeconds(10);
+        var exactGrace = await sut.RefreshAsync(fresh.RefreshToken, CancellationToken.None);
+        Assert.Equal(AuthError.InvalidRefreshToken, exactGrace.Error);
+        Assert.Null(store.Tokens.Last().RevokedAt);
+
+        // Vượt 10s dù chỉ 1 tick: phát hiện đánh cắp/dùng lại -> thu hồi toàn bộ và ghi Warning kèm UserId
+        clock.Current = baseTime.AddSeconds(10).AddTicks(1);
+        var pastGrace = await sut.RefreshAsync(fresh.RefreshToken, CancellationToken.None);
+        Assert.Equal(AuthError.InvalidRefreshToken, pastGrace.Error);
+        Assert.NotNull(store.Tokens.Last().RevokedAt);
+        Assert.Contains(logger.Messages, m => m.Contains(user.Id.ToString(), StringComparison.OrdinalIgnoreCase));
+
+        // 3. Tài khoản chuyển sang Deleted -> làm mới thất bại và thu hồi toàn bộ token đang hoạt động
+        var beforeDeleteToken = await sut.IssueAsync(user, CancellationToken.None);
+        await using (var delCtx = db.NewContext())
+        {
+            var tracked = await delCtx.Users.SingleAsync(u => u.Id == user.Id);
+            tracked.SoftDelete(tracked.Id, clock.Current.UtcDateTime);
+            await delCtx.SaveChangesAsync();
+        }
+
+        Assert.Equal(AuthError.InvalidRefreshToken, (await sut.RefreshAsync(beforeDeleteToken.RefreshToken, CancellationToken.None)).Error);
         Assert.All(store.Tokens, t => Assert.NotNull(t.RevokedAt));
     }
 }
