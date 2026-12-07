@@ -552,7 +552,9 @@ namespace Renmei.Infrastructure.Persistence.Migrations
                         .HasColumnType("int");
 
                     b.Property<DateTime>("ReviewedAt")
-                        .HasColumnType("datetime2");
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("datetime2")
+                        .HasDefaultValueSql("SYSUTCDATETIME()");
 
                     b.Property<int?>("TimeTakenMs")
                         .HasColumnType("int");
@@ -571,6 +573,12 @@ namespace Renmei.Infrastructure.Persistence.Migrations
 
                     b.ToTable("ReviewLogs", null, t =>
                         {
+                            t.HasCheckConstraint("CK_ReviewLogs_ClientEventId", "[ClientEventId] <> '00000000-0000-0000-0000-000000000000'");
+
+                            t.HasCheckConstraint("CK_ReviewLogs_EaseFactor", "[PrevEase] >= 1.3 AND [NewEase] >= 1.3");
+
+                            t.HasCheckConstraint("CK_ReviewLogs_Interval", "[PrevInterval] >= 0 AND [NewInterval] >= 0");
+
                             t.HasCheckConstraint("CK_ReviewLogs_Rating", "[Rating] BETWEEN 0 AND 5");
 
                             t.HasCheckConstraint("CK_ReviewLogs_TimeTakenMs", "[TimeTakenMs] IS NULL OR [TimeTakenMs] >= 0");
@@ -594,16 +602,27 @@ namespace Renmei.Infrastructure.Persistence.Migrations
                         .HasDefaultValue(2.5);
 
                     b.Property<int>("IntervalDays")
-                        .HasColumnType("int");
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("int")
+                        .HasDefaultValue(0);
 
                     b.Property<bool>("IsLeech")
-                        .HasColumnType("bit");
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bit")
+                        .HasDefaultValue(false);
 
                     b.Property<int>("LapseCount")
-                        .HasColumnType("int");
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("int")
+                        .HasDefaultValue(0);
+
+                    b.Property<DateTime?>("LastReviewedAt")
+                        .HasColumnType("datetime2");
 
                     b.Property<int>("Repetitions")
-                        .HasColumnType("int");
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("int")
+                        .HasDefaultValue(0);
 
                     b.Property<string>("State")
                         .IsRequired()
@@ -618,6 +637,8 @@ namespace Renmei.Infrastructure.Persistence.Migrations
 
                     b.HasIndex("UserId", "DueDate");
 
+                    b.HasIndex("UserId", "State");
+
                     b.ToTable("UserKanjiProgress", null, t =>
                         {
                             t.HasCheckConstraint("CK_UserKanjiProgress_EaseFactor", "[EaseFactor] >= 1.3");
@@ -627,6 +648,8 @@ namespace Renmei.Infrastructure.Persistence.Migrations
                             t.HasCheckConstraint("CK_UserKanjiProgress_LapseCount", "[LapseCount] >= 0");
 
                             t.HasCheckConstraint("CK_UserKanjiProgress_Repetitions", "[Repetitions] >= 0");
+
+                            t.HasCheckConstraint("CK_UserKanjiProgress_State", "[State] IN ('New', 'Learning', 'Review', 'Mastered')");
                         });
                 });
 

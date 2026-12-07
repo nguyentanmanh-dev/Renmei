@@ -36,7 +36,7 @@ public sealed class ApplicationDbContext(DbContextOptions<ApplicationDbContext> 
 
     public override int SaveChanges(bool acceptAllChangesOnSuccess)
     {
-        EnforceAppendOnlyAuditLogs();
+        EnforceAppendOnlyEntities();
         return base.SaveChanges(acceptAllChangesOnSuccess);
     }
 
@@ -44,11 +44,11 @@ public sealed class ApplicationDbContext(DbContextOptions<ApplicationDbContext> 
         bool acceptAllChangesOnSuccess,
         CancellationToken cancellationToken = default)
     {
-        EnforceAppendOnlyAuditLogs();
+        EnforceAppendOnlyEntities();
         return base.SaveChangesAsync(acceptAllChangesOnSuccess, cancellationToken);
     }
 
-    private void EnforceAppendOnlyAuditLogs()
+    private void EnforceAppendOnlyEntities()
     {
         foreach (var entry in ChangeTracker.Entries<AuditLog>())
         {
@@ -56,6 +56,15 @@ public sealed class ApplicationDbContext(DbContextOptions<ApplicationDbContext> 
             {
                 throw new InvalidOperationException(
                     "AuditLogs is append-only; updating or deleting audit log entries is prohibited.");
+            }
+        }
+
+        foreach (var entry in ChangeTracker.Entries<ReviewLog>())
+        {
+            if (entry.State is EntityState.Modified or EntityState.Deleted)
+            {
+                throw new InvalidOperationException(
+                    "ReviewLogs is append-only; updating or deleting review log entries is prohibited.");
             }
         }
     }
