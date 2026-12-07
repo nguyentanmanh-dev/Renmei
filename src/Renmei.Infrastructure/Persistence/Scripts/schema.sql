@@ -1,6 +1,6 @@
 -- =============================================================================
 -- RENMEI DATABASE SCHEMA (SQL Server 2022+)
--- Đồng bộ với EF Core Migrations & CR-003..CR-006 (Single Source of Truth)
+-- Đồng bộ với EF Core Migrations & CR-003..CR-007 (Single Source of Truth)
 -- =============================================================================
 
 IF NOT EXISTS (SELECT * FROM sys.databases WHERE name = 'RenmeiDb')
@@ -291,6 +291,7 @@ CREATE TABLE [UserKanjiProgress] (
     [Repetitions] int NOT NULL DEFAULT 0,
     [LapseCount] int NOT NULL DEFAULT 0,
     [DueDate] date NULL,
+    [LastReviewedAt] datetime2 NULL,
     [State] nvarchar(20) NOT NULL DEFAULT 'New',
     [IsLeech] bit NOT NULL DEFAULT 0,
     CONSTRAINT [PK_UserKanjiProgress] PRIMARY KEY ([UserId], [KanjiId]),
@@ -298,12 +299,14 @@ CREATE TABLE [UserKanjiProgress] (
     CONSTRAINT [CK_UserKanjiProgress_IntervalDays] CHECK ([IntervalDays] >= 0),
     CONSTRAINT [CK_UserKanjiProgress_Repetitions] CHECK ([Repetitions] >= 0),
     CONSTRAINT [CK_UserKanjiProgress_LapseCount] CHECK ([LapseCount] >= 0),
+    CONSTRAINT [CK_UserKanjiProgress_State] CHECK ([State] IN ('New', 'Learning', 'Review', 'Mastered')),
     CONSTRAINT [FK_UserKanjiProgress_Users_UserId] FOREIGN KEY ([UserId]) REFERENCES [Users]([Id]) ON DELETE CASCADE,
     CONSTRAINT [FK_UserKanjiProgress_Kanji_KanjiId] FOREIGN KEY ([KanjiId]) REFERENCES [Kanji]([Id]) ON DELETE NO ACTION
 );
 GO
 
 CREATE INDEX [IX_UserKanjiProgress_UserId_DueDate] ON [UserKanjiProgress]([UserId], [DueDate]);
+CREATE INDEX [IX_UserKanjiProgress_UserId_State] ON [UserKanjiProgress]([UserId], [State]);
 GO
 
 CREATE TABLE [ReviewLogs] (
@@ -318,7 +321,10 @@ CREATE TABLE [ReviewLogs] (
     [NewInterval] int NOT NULL,
     [TimeTakenMs] int NULL,
     [ReviewedAt] datetime2 NOT NULL DEFAULT SYSUTCDATETIME(),
+    CONSTRAINT [CK_ReviewLogs_ClientEventId] CHECK ([ClientEventId] <> '00000000-0000-0000-0000-000000000000'),
     CONSTRAINT [CK_ReviewLogs_Rating] CHECK ([Rating] BETWEEN 0 AND 5),
+    CONSTRAINT [CK_ReviewLogs_EaseFactor] CHECK ([PrevEase] >= 1.3 AND [NewEase] >= 1.3),
+    CONSTRAINT [CK_ReviewLogs_Interval] CHECK ([PrevInterval] >= 0 AND [NewInterval] >= 0),
     CONSTRAINT [CK_ReviewLogs_TimeTakenMs] CHECK ([TimeTakenMs] IS NULL OR [TimeTakenMs] >= 0),
     CONSTRAINT [FK_ReviewLogs_Users_UserId] FOREIGN KEY ([UserId]) REFERENCES [Users]([Id]) ON DELETE NO ACTION,
     CONSTRAINT [FK_ReviewLogs_Kanji_KanjiId] FOREIGN KEY ([KanjiId]) REFERENCES [Kanji]([Id]) ON DELETE NO ACTION
