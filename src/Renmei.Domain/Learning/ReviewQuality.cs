@@ -17,6 +17,7 @@ public static class ReviewQuality
     public const int FirstRecallIntervalDays = 1;
     public const int SecondRecallIntervalDays = 6;
     public const int LapseIntervalDays = 1;
+    public const int MaxIntervalDays = 36_500;
 
     public const int MasteredMinIntervalDays = 21;
     public const int MasteredMinRepetitions = 3;

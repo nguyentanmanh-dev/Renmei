@@ -37,13 +37,20 @@ public class UserKanjiProgress
     public KanjiProgressState State { get; private set; }
     public bool IsLeech { get; private set; }
 
+    public Sm2StateSnapshot ToSnapshot()
+        => new(EaseFactor, IntervalDays, Repetitions, LapseCount, DueDate, State, IsLeech);
+
     public bool IsDueOnOrBefore(DateOnly studyDate)
         => State != KanjiProgressState.New && DueDate.HasValue && DueDate.Value <= studyDate;
 
     public int GetOverdueDays(DateOnly studyDate)
-        => DueDate.HasValue && studyDate > DueDate.Value
-            ? studyDate.DayNumber - DueDate.Value.DayNumber
-            : 0;
+        => Sm2Scheduler.CalculateOverdueDays(DueDate, studyDate);
+
+    public Sm2ReviewOutcome PreviewReview(int rating, DateOnly studyDate)
+        => Sm2Scheduler.Evaluate(ToSnapshot(), rating, studyDate);
+
+    public IReadOnlyDictionary<int, Sm2ReviewOutcome> PreviewButtonOutcomes(DateOnly studyDate)
+        => Sm2Scheduler.PreviewButtons(ToSnapshot(), studyDate);
 
     public void StartLearning(DateOnly studyDate)
     {
@@ -60,6 +67,17 @@ public class UserKanjiProgress
         Guid clientEventId,
         int rating,
         int? timeTakenMs,
+        DateTime reviewedAtUtc,
+        string? userTimeZoneId = null)
+    {
+        var studyDate = StudyDateResolver.ResolveStudyDate(reviewedAtUtc, userTimeZoneId);
+        return RecordReview(clientEventId, rating, timeTakenMs, studyDate, reviewedAtUtc);
+    }
+
+    public ReviewLog RecordReview(
+        Guid clientEventId,
+        int rating,
+        int? timeTakenMs,
         DateOnly studyDate,
         DateTime reviewedAtUtc)
     {
@@ -68,49 +86,20 @@ public class UserKanjiProgress
             throw new ArgumentException("ClientEventId cannot be empty.", nameof(clientEventId));
         }
 
-        if (!ReviewQuality.IsValid(rating))
-        {
-            throw new ArgumentOutOfRangeException(nameof(rating));
-        }
-
         if (timeTakenMs is < 0)
         {
             throw new ArgumentOutOfRangeException(nameof(timeTakenMs));
         }
 
-        var prevEase = EaseFactor;
-        var prevInterval = IntervalDays;
-        var overdueDays = GetOverdueDays(studyDate);
-        var nextEase = ReviewQuality.CalculateNextEaseFactor(prevEase, rating);
+        var outcome = Sm2Scheduler.Evaluate(ToSnapshot(), rating, studyDate);
 
-        if (ReviewQuality.IsRecall(rating))
-        {
-            Repetitions++;
-            IntervalDays = Repetitions switch
-            {
-                1 => ReviewQuality.FirstRecallIntervalDays,
-                2 => ReviewQuality.SecondRecallIntervalDays,
-                _ => Math.Max(1, (int)Math.Round((prevInterval + overdueDays) * prevEase, MidpointRounding.AwayFromZero))
-            };
-
-            State = IntervalDays >= ReviewQuality.MasteredMinIntervalDays
-                    && Repetitions >= ReviewQuality.MasteredMinRepetitions
-                ? KanjiProgressState.Mastered
-                : KanjiProgressState.Review;
-
-            DueDate = studyDate.AddDays(IntervalDays);
-        }
-        else
-        {
-            LapseCount++;
-            Repetitions = 0;
-            IntervalDays = ReviewQuality.LapseIntervalDays;
-            State = KanjiProgressState.Learning;
-            IsLeech = IsLeech || LapseCount >= ReviewQuality.LeechLapseThreshold;
-            DueDate = studyDate;
-        }
-
-        EaseFactor = nextEase;
+        EaseFactor = outcome.NextEaseFactor;
+        IntervalDays = outcome.NextIntervalDays;
+        Repetitions = outcome.NextRepetitions;
+        LapseCount = outcome.NextLapseCount;
+        DueDate = outcome.NextDueDate;
+        State = outcome.NextState;
+        IsLeech = outcome.IsLeech;
         LastReviewedAt = reviewedAtUtc;
 
         return new ReviewLog(
@@ -118,10 +107,10 @@ public class UserKanjiProgress
             KanjiId,
             clientEventId,
             rating,
-            prevEase,
-            nextEase,
-            prevInterval,
-            IntervalDays,
+            outcome.PreviousEaseFactor,
+            outcome.NextEaseFactor,
+            outcome.PreviousIntervalDays,
+            outcome.NextIntervalDays,
             timeTakenMs,
             reviewedAtUtc);
     }

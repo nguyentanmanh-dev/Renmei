@@ -176,13 +176,13 @@ public sealed class LearningDomainTests
         Assert.Throws<ArgumentException>(() =>
             progress.RecordReview(Guid.Empty, ReviewQuality.ButtonGood, 500, BaseStudyDate, BaseReviewedAtUtc));
 
-        // Lần nhớ 1: Interval = 1 ngày, State = Review
+        // Lần nhớ 1: Interval = 1 ngày, State = Learning (bước khởi đầu 1 ngày trước khi tốt nghiệp sang Review)
         var ev1 = Guid.NewGuid();
         var log1 = progress.RecordReview(ev1, ReviewQuality.ButtonGood, 1200, BaseStudyDate, BaseReviewedAtUtc);
         Assert.Equal(1, progress.Repetitions);
         Assert.Equal(1, progress.IntervalDays);
         Assert.Equal(2.5, progress.EaseFactor);
-        Assert.Equal(KanjiProgressState.Review, progress.State);
+        Assert.Equal(KanjiProgressState.Learning, progress.State);
         Assert.Equal(BaseStudyDate.AddDays(1), progress.DueDate);
         Assert.Equal(BaseReviewedAtUtc, progress.LastReviewedAt);
         Assert.Equal(0, log1.PrevInterval);
@@ -256,8 +256,12 @@ public sealed class LearningDomainTests
         Assert.True(progress.IsLeech);
         Assert.Equal(ReviewQuality.MinEaseFactor, progress.EaseFactor);
 
-        // Nhớ lại sau đó vẫn giữ cờ IsLeech để cảnh báo chữ khó
+        // Nhớ lại sau đó vẫn giữ cờ IsLeech để cảnh báo chữ khó (Repetitions = 1 -> Learning, lần 2 -> Review)
         progress.RecordReview(Guid.NewGuid(), ReviewQuality.ButtonGood, 1000, lapseDate, BaseReviewedAtUtc.AddDays(7).AddHours(1));
+        Assert.True(progress.IsLeech);
+        Assert.Equal(KanjiProgressState.Learning, progress.State);
+
+        progress.RecordReview(Guid.NewGuid(), ReviewQuality.ButtonGood, 900, lapseDate.AddDays(1), BaseReviewedAtUtc.AddDays(8));
         Assert.True(progress.IsLeech);
         Assert.Equal(KanjiProgressState.Review, progress.State);
     }
