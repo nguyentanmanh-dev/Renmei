@@ -9,6 +9,7 @@ using Renmei.Application.Features.Auditing;
 using Renmei.Application.Features.Auth;
 using Renmei.Application.Features.Kanji;
 using Renmei.Application.Features.KanjiAdmin;
+using Renmei.Application.Features.Learning;
 using Renmei.Application.Features.UserAdmin;
 using Renmei.Application.Tests.Support;
 using Renmei.Infrastructure.Auth;
@@ -52,6 +53,7 @@ public sealed class DependencyInjectionTests
         Assert.NotNull(sp.GetRequiredService<IAdminKanjiService>());
         Assert.NotNull(sp.GetRequiredService<IAdminUserService>());
         Assert.NotNull(sp.GetRequiredService<IAuditLogQueryService>());
+        Assert.NotNull(sp.GetRequiredService<ISm2EngineService>());
 
         Assert.NotNull(sp.GetRequiredService<IValidator<RegisterRequest>>());
         Assert.NotNull(sp.GetRequiredService<IValidator<RegisterCommand>>());
@@ -64,5 +66,7 @@ public sealed class DependencyInjectionTests
         Assert.NotNull(sp.GetRequiredService<IValidator<UpdateUserRolesRequest>>());
         Assert.NotNull(sp.GetRequiredService<IValidator<UpdateUserStatusRequest>>());
         Assert.NotNull(sp.GetRequiredService<IValidator<ListAuditLogsRequest>>());
+        Assert.NotNull(sp.GetRequiredService<IValidator<ReviewRequest>>());
+        Assert.NotNull(sp.GetRequiredService<IValidator<ReviewBatchRequest>>());
     }
 }

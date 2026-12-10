@@ -34,4 +34,5 @@ public interface IApplicationDbContext
 
     void SetOriginalRowVersion<TEntity>(TEntity entity, byte[] rowVersion) where TEntity : class;
     void MarkAsModified<TEntity>(TEntity entity) where TEntity : class;
+    void ClearChangeTracker();
 }

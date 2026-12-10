@@ -95,4 +95,7 @@ public sealed class ApplicationDbContext(DbContextOptions<ApplicationDbContext> 
 
     public void MarkAsModified<TEntity>(TEntity entity) where TEntity : class
         => Entry(entity).State = EntityState.Modified;
+
+    public void ClearChangeTracker()
+        => ChangeTracker.Clear();
 }

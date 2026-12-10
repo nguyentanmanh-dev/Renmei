@@ -2,6 +2,7 @@ using Renmei.Application.Features.Auditing;
 using Renmei.Application.Features.Auth;
 using Renmei.Application.Features.Kanji;
 using Renmei.Application.Features.KanjiAdmin;
+using Renmei.Application.Features.Learning;
 using Renmei.Application.Features.UserAdmin;
 using Renmei.Domain.Enums;
 
@@ -164,5 +165,36 @@ public sealed class FluentValidatorsTests
         Assert.False(statusValidator.Validate(new UpdateUserStatusRequest(UserStatus.Deleted)).IsValid);
         Assert.True(statusValidator.Validate(new UpdateUserStatusRequest(UserStatus.Active)).IsValid);
         Assert.True(statusValidator.Validate(new UpdateUserStatusRequest(UserStatus.Locked)).IsValid);
+    }
+
+    [Fact]
+    [Trait("Requirement", "FR-003")]
+    public void ReviewValidators_enforce_non_empty_ClientEventId_rating_range_non_negative_time_and_batch_limits()
+    {
+        var singleValidator = new ReviewRequestValidator();
+        Assert.True(singleValidator.Validate(new ReviewRequest(Guid.NewGuid(), 1, 0, null)).IsValid);
+        Assert.True(singleValidator.Validate(new ReviewRequest(Guid.NewGuid(), 1, 5, 0)).IsValid);
+
+        Assert.False(singleValidator.Validate(new ReviewRequest(Guid.Empty, 1, 4, 500)).IsValid);
+        Assert.False(singleValidator.Validate(new ReviewRequest(Guid.NewGuid(), 0, 4, 500)).IsValid);
+        Assert.False(singleValidator.Validate(new ReviewRequest(Guid.NewGuid(), 1, -1, 500)).IsValid);
+        Assert.False(singleValidator.Validate(new ReviewRequest(Guid.NewGuid(), 1, 6, 500)).IsValid);
+        Assert.False(singleValidator.Validate(new ReviewRequest(Guid.NewGuid(), 1, 4, -1)).IsValid);
+
+        var batchValidator = new ReviewBatchRequestValidator();
+        Assert.False(batchValidator.Validate(new ReviewBatchRequest(null)).IsValid);
+        Assert.False(batchValidator.Validate(new ReviewBatchRequest([])).IsValid);
+
+        var oversized = Enumerable.Range(1, ReviewBatchRequestValidator.MaxBatchSize + 1)
+            .Select(i => new ReviewRequest(Guid.NewGuid(), i, 4, 500))
+            .ToList();
+        Assert.False(batchValidator.Validate(new ReviewBatchRequest(oversized)).IsValid);
+
+        var nestedInvalid = new ReviewBatchRequest([new ReviewRequest(Guid.NewGuid(), 1, 4, 500), new ReviewRequest(Guid.Empty, 2, 9, -5)]);
+        var nestedResult = batchValidator.Validate(nestedInvalid);
+        Assert.False(nestedResult.IsValid);
+        Assert.Contains(nestedResult.Errors, e => e.PropertyName == "Reviews[1].ClientEventId");
+        Assert.Contains(nestedResult.Errors, e => e.PropertyName == "Reviews[1].Rating");
+        Assert.Contains(nestedResult.Errors, e => e.PropertyName == "Reviews[1].TimeTakenMs");
     }
 }
