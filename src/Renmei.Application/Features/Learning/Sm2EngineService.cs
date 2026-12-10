@@ -1,0 +1,282 @@
+using FluentValidation;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Logging;
+using Renmei.Application.Abstractions;
+using Renmei.Domain.Enums;
+using Renmei.Domain.Learning;
+
+namespace Renmei.Application.Features.Learning;
+
+public sealed class Sm2EngineService(
+    IApplicationDbContext db,
+    ICurrentUser currentUser,
+    ILogger<Sm2EngineService> logger,
+    TimeProvider? clock = null,
+    IValidator<ReviewRequest>? reviewValidator = null,
+    IValidator<ReviewBatchRequest>? batchValidator = null) : ISm2EngineService
+{
+    private readonly TimeProvider _clock = clock ?? TimeProvider.System;
+    private readonly IValidator<ReviewRequest> _reviewValidator = reviewValidator ?? new ReviewRequestValidator();
+    private readonly IValidator<ReviewBatchRequest> _batchValidator = batchValidator ?? new ReviewBatchRequestValidator();
+
+    public async Task<LearningResult<ReviewResultDto>> SubmitReviewAsync(ReviewRequest request, CancellationToken ct = default)
+    {
+        ArgumentNullException.ThrowIfNull(request);
+
+        var validation = await _reviewValidator.ValidateAsync(request, ct);
+        if (!validation.IsValid)
+        {
+            return new(default, LearningError.InvalidInput, validation.Errors[0].ErrorMessage);
+        }
+
+        var execution = await ExecuteReviewsAsync([request], ct);
+        return execution.IsSuccess
+            ? new(execution.Value![0])
+            : new(default, execution.Error, execution.Detail);
+    }
+
+    public async Task<LearningResult<ReviewBatchResultDto>> SubmitBatchAsync(ReviewBatchRequest request, CancellationToken ct = default)
+    {
+        ArgumentNullException.ThrowIfNull(request);
+
+        var validation = await _batchValidator.ValidateAsync(request, ct);
+        if (!validation.IsValid)
+        {
+            return new(default, LearningError.InvalidInput, validation.Errors[0].ErrorMessage);
+        }
+
+        var execution = await ExecuteReviewsAsync(request.Reviews!, ct);
+        return execution.IsSuccess
+            ? new(new ReviewBatchResultDto(execution.Value!))
+            : new(default, execution.Error, execution.Detail);
+    }
+
+    private async Task<LearningResult<IReadOnlyList<ReviewResultDto>>> ExecuteReviewsAsync(
+        IReadOnlyList<ReviewRequest> reviews,
+        CancellationToken ct)
+    {
+        if (currentUser.UserId is not { } userId || userId == Guid.Empty)
+        {
+            return new(default, LearningError.Unauthorized, "Authenticated user identity is required.");
+        }
+
+        var user = await db.Users
+            .AsNoTracking()
+            .FirstOrDefaultAsync(u => u.Id == userId, ct);
+
+        if (user is null || !user.CanSignIn)
+        {
+            return new(default, LearningError.Unauthorized, "User account is inactive or not found.");
+        }
+
+        var eventToKanji = new Dictionary<Guid, int>(reviews.Count);
+        foreach (var item in reviews)
+        {
+            if (eventToKanji.TryGetValue(item.ClientEventId, out var boundKanjiId) && boundKanjiId != item.KanjiId)
+            {
+                return new(
+                    default,
+                    LearningError.ClientEventConflict,
+                    $"ClientEventId '{item.ClientEventId}' cannot be reused across different Kanji items.");
+            }
+
+            eventToKanji[item.ClientEventId] = item.KanjiId;
+        }
+
+        var distinctKanjiIds = reviews.Select(r => r.KanjiId).Distinct().ToList();
+        var publishedKanjiIds = await db.Kanji
+            .AsNoTracking()
+            .Where(k => distinctKanjiIds.Contains(k.Id) && k.Status == KanjiStatus.Published)
+            .Select(k => k.Id)
+            .ToListAsync(ct);
+
+        if (publishedKanjiIds.Count != distinctKanjiIds.Count)
+        {
+            var publishedSet = publishedKanjiIds.ToHashSet();
+            var missingId = distinctKanjiIds.First(id => !publishedSet.Contains(id));
+            return new(default, LearningError.KanjiNotFound, $"Published Kanji '{missingId}' was not found.");
+        }
+
+        var nowUtc = _clock.GetUtcNow().UtcDateTime;
+        var todayStudyDate = StudyDateResolver.ResolveStudyDate(nowUtc, user.TimeZone);
+        var distinctEventIds = eventToKanji.Keys.ToList();
+
+        for (var attempt = 0; ; attempt++)
+        {
+            var existingLogs = await db.ReviewLogs
+                .AsNoTracking()
+                .Where(r => distinctEventIds.Contains(r.ClientEventId))
+                .ToDictionaryAsync(r => r.ClientEventId, ct);
+
+            foreach (var item in reviews)
+            {
+                if (existingLogs.TryGetValue(item.ClientEventId, out var existingLog)
+                    && !existingLog.MatchesContext(userId, item.KanjiId))
+                {
+                    return new(
+                        default,
+                        LearningError.ClientEventConflict,
+                        $"ClientEventId '{item.ClientEventId}' is already associated with another user or Kanji.");
+                }
+            }
+
+            try
+            {
+                var results = await db.ExecuteInTransactionAsync(async token =>
+                {
+                    var progressByKanji = await db.UserKanjiProgress
+                        .Where(p => p.UserId == userId && distinctKanjiIds.Contains(p.KanjiId))
+                        .ToDictionaryAsync(p => p.KanjiId, token);
+
+                    var seenInCurrentBatch = new HashSet<Guid>();
+                    var newReviewCount = 0;
+                    var provisional = new List<(int KanjiId, KanjiProgressState State, int IntervalDays, double EaseFactor, DateOnly NextReviewDate, bool Duplicate)>(reviews.Count);
+
+                    foreach (var item in reviews)
+                    {
+                        if (existingLogs.TryGetValue(item.ClientEventId, out var persistedLog)
+                            || !seenInCurrentBatch.Add(item.ClientEventId))
+                        {
+                            logger.LogDebug(
+                                "Skipped duplicate SM-2 review event {ClientEventId} for user {UserId} kanji {KanjiId}.",
+                                item.ClientEventId,
+                                userId,
+                                item.KanjiId);
+
+                            if (progressByKanji.TryGetValue(item.KanjiId, out var currentProgress))
+                            {
+                                var dueDate = currentProgress.DueDate
+                                    ?? ResolveFallbackDueDate(persistedLog, user.TimeZone, todayStudyDate);
+                                provisional.Add((
+                                    item.KanjiId,
+                                    currentProgress.State,
+                                    currentProgress.IntervalDays,
+                                    currentProgress.EaseFactor,
+                                    dueDate,
+                                    Duplicate: true));
+                            }
+                            else if (persistedLog is not null)
+                            {
+                                var dueDate = ResolveFallbackDueDate(persistedLog, user.TimeZone, todayStudyDate);
+                                var state = ReviewQuality.IsRecall(persistedLog.Rating)
+                                    ? Sm2Scheduler.ResolveRecallState(nextRepetitions: 1, persistedLog.NewInterval)
+                                    : KanjiProgressState.Learning;
+                                provisional.Add((
+                                    item.KanjiId,
+                                    state,
+                                    persistedLog.NewInterval,
+                                    persistedLog.NewEase,
+                                    dueDate,
+                                    Duplicate: true));
+                            }
+
+                            continue;
+                        }
+
+                        if (!progressByKanji.TryGetValue(item.KanjiId, out var progress))
+                        {
+                            progress = new UserKanjiProgress(userId, item.KanjiId);
+                            db.UserKanjiProgress.Add(progress);
+                            progressByKanji[item.KanjiId] = progress;
+                        }
+
+                        var reviewedAtUtc = ResolveReviewedAtUtc(item.ReviewedAt, nowUtc);
+                        var studyDate = StudyDateResolver.ResolveStudyDate(reviewedAtUtc, user.TimeZone);
+                        var log = progress.RecordReview(
+                            item.ClientEventId,
+                            item.Rating,
+                            item.TimeTakenMs,
+                            studyDate,
+                            reviewedAtUtc);
+
+                        db.ReviewLogs.Add(log);
+                        newReviewCount++;
+
+                        logger.LogInformation(
+                            "Recorded SM-2 review {ClientEventId} for user {UserId} kanji {KanjiId}: rating={Rating}, state={State}, intervalDays={IntervalDays}, easeFactor={EaseFactor}.",
+                            item.ClientEventId,
+                            userId,
+                            item.KanjiId,
+                            item.Rating,
+                            progress.State,
+                            progress.IntervalDays,
+                            progress.EaseFactor);
+
+                        provisional.Add((
+                            item.KanjiId,
+                            progress.State,
+                            progress.IntervalDays,
+                            progress.EaseFactor,
+                            progress.DueDate!.Value,
+                            Duplicate: false));
+                    }
+
+                    if (newReviewCount > 0)
+                    {
+                        await db.SaveChangesAsync(token);
+                    }
+
+                    var remainingReview = await db.UserKanjiProgress
+                        .AsNoTracking()
+                        .CountAsync(
+                            p => p.UserId == userId
+                                 && p.State != KanjiProgressState.New
+                                 && p.DueDate != null
+                                 && p.DueDate <= todayStudyDate,
+                            token);
+
+                    return (IReadOnlyList<ReviewResultDto>)provisional
+                        .Select(r => new ReviewResultDto(
+                            KanjiId: r.KanjiId,
+                            State: r.State,
+                            IntervalDays: r.IntervalDays,
+                            EaseFactor: r.EaseFactor,
+                            NextReviewDate: r.NextReviewDate,
+                            Duplicate: r.Duplicate,
+                            Streak: null,
+                            RemainingNew: 0,
+                            RemainingReview: remainingReview))
+                        .ToList();
+                }, ct);
+
+                return new(results);
+            }
+            catch (DbUpdateException ex) when (attempt == 0 && IsUniqueConstraintViolation(ex))
+            {
+                db.ClearChangeTracker();
+            }
+        }
+    }
+
+    private static DateTime ResolveReviewedAtUtc(DateTimeOffset? requestedReviewedAt, DateTime serverNowUtc)
+    {
+        if (requestedReviewedAt is not { } timestamp)
+        {
+            return serverNowUtc;
+        }
+
+        var clientUtc = timestamp.UtcDateTime;
+        return clientUtc > serverNowUtc ? serverNowUtc : clientUtc;
+    }
+
+    private static DateOnly ResolveFallbackDueDate(ReviewLog? persistedLog, string? timeZoneId, DateOnly defaultDate)
+    {
+        if (persistedLog is null)
+        {
+            return defaultDate;
+        }
+
+        var logStudyDate = StudyDateResolver.ResolveStudyDate(persistedLog.ReviewedAt, timeZoneId);
+        return ReviewQuality.IsRecall(persistedLog.Rating)
+            ? logStudyDate.AddDays(Math.Min(persistedLog.NewInterval, DateOnly.MaxValue.DayNumber - logStudyDate.DayNumber))
+            : logStudyDate;
+    }
+
+    private static bool IsUniqueConstraintViolation(DbUpdateException ex)
+    {
+        var message = ex.InnerException?.Message ?? ex.Message;
+        return message.Contains("2601", StringComparison.Ordinal)
+            || message.Contains("2627", StringComparison.Ordinal)
+            || message.Contains("UNIQUE", StringComparison.OrdinalIgnoreCase);
+    }
+}

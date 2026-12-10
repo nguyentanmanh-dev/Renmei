@@ -265,4 +265,26 @@ public sealed class LearningDomainTests
         Assert.True(progress.IsLeech);
         Assert.Equal(KanjiProgressState.Review, progress.State);
     }
+
+    [Fact]
+    [Trait("Requirement", "FR-003")]
+    [Trait("Requirement", "NFR-003")]
+    public void UserKanjiProgress_RecordReview_normalizes_timestamps_to_Utc_and_never_regresses_LastReviewedAt()
+    {
+        var progress = new UserKanjiProgress(Guid.NewGuid(), 30);
+        var newerLocalTime = new DateTime(2026, 12, 10, 15, 0, 0, DateTimeKind.Utc).ToLocalTime();
+        var olderUnspecifiedTime = new DateTime(2026, 12, 9, 10, 0, 0, DateTimeKind.Unspecified);
+
+        var firstLog = progress.RecordReview(Guid.NewGuid(), ReviewQuality.ButtonGood, 800, BaseStudyDate, newerLocalTime);
+        Assert.Equal(DateTimeKind.Utc, firstLog.ReviewedAt.Kind);
+        Assert.Equal(DateTimeKind.Utc, progress.LastReviewedAt!.Value.Kind);
+        var expectedLatestUtc = newerLocalTime.ToUniversalTime();
+        Assert.Equal(expectedLatestUtc, progress.LastReviewedAt);
+
+        // Bản ghi offline đến muộn hơn về mặt mạng nhưng có mốc thời gian cũ hơn vẫn lưu đúng ReviewedAt trên log mà không kéo lùi LastReviewedAt
+        var replayedLog = progress.RecordReview(Guid.NewGuid(), ReviewQuality.ButtonGood, 800, BaseStudyDate.AddDays(1), olderUnspecifiedTime);
+        Assert.Equal(DateTimeKind.Utc, replayedLog.ReviewedAt.Kind);
+        Assert.Equal(DateTime.SpecifyKind(olderUnspecifiedTime, DateTimeKind.Utc), replayedLog.ReviewedAt);
+        Assert.Equal(expectedLatestUtc, progress.LastReviewedAt);
+    }
 }

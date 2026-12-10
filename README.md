@@ -8,15 +8,15 @@ Solution tách biệt độc lập Backend & CLI `Importer` với ứng dụng d
 
 ```text
 Renmei.WebApi (Presentation: Controllers /api/v1/*, JWT & RBAC Policies, Serilog, ProblemDetails)
-     ├──► Renmei.Application (Use Cases: Auth, Kanji, KanjiAdmin, UserAdmin, Auditing, DTOs)
-     │         └──► Renmei.Domain (Entities, Value Rules, DomainException — không phụ thuộc hạ tầng)
+     ├──► Renmei.Application (Use Cases: Auth, Learning/SM-2, Kanji, KanjiAdmin, UserAdmin, Auditing, DTOs)
+     │         └──► Renmei.Domain (Entities, SM-2 Scheduler, Value Rules, DomainException — không phụ thuộc hạ tầng)
      └──► Renmei.Infrastructure (EF Core SQL Server, Migrations, PBKDF2-SHA512, JWT, Seeding)
 Importer (CLI Pipeline: Kiểm tra bản quyền nguồn, đối chiếu Hán Việt & nạp Kanji)
 ```
 
 ### Các dự án kiểm thử (`tests/`)
-- `Renmei.Domain.Tests`: Kiểm thử bất biến thực thể `Kanji`, `User`, `UserKanjiProgress`, `ReviewQuality`.
-- `Renmei.Application.Tests`: Kiểm thử dịch vụ `AuthService`, `TokenService`, `KanjiQueryService`, `AdminKanjiService`, `AdminUserService`, `AuditLogQueryService`.
+- `Renmei.Domain.Tests`: Kiểm thử bất biến thực thể `Kanji`, `User`, `UserKanjiProgress`, `ReviewLog`, `ReviewQuality`, `Sm2Scheduler`, `StudyDateResolver`.
+- `Renmei.Application.Tests`: Kiểm thử dịch vụ `AuthService`, `TokenService`, `Sm2EngineService`, `KanjiQueryService`, `AdminKanjiService`, `AdminUserService`, `AuditLogQueryService`.
 - `Renmei.Infrastructure.Tests`: Kiểm thử `JwtAccessTokenGenerator`, `IdentityPasswordHasher` (`210k` vòng), `AdminSeeder`.
 - `Renmei.Architecture.Tests`: Kiểm thử ranh giới Clean Architecture, khóa phiên bản `.NET 10`, bảo mật Endpoint/Policy, Serilog redaction và tích hợp HTTP toàn luồng.
 - `Importer.Tests`: Kiểm thử bộ nạp và xác thực bản quyền học liệu Kanji.

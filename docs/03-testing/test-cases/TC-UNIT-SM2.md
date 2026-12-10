@@ -2,7 +2,7 @@
 
 | Phiên bản | Ngày | Trạng thái | Yêu cầu liên kết | Công cụ |
 |---|---|---|---|---|
-| 1.0 | 09-12-2026 | Active | `FR-003` (`AC-01..AC-05`), `FR-004`, `NFR-003`, `ADR-005`, `ADR-007` | xUnit (`.NET 10`, `Release`) |
+| 1.1 | 10-12-2026 | Active | `FR-003` (`AC-01..AC-05`), `FR-004`, `FR-005`, `NFR-002`, `NFR-003`, `ADR-005`, `ADR-007` | xUnit (`.NET 10`, `Release`) |
 
 ## 1. Mục tiêu kiểm thử
 Khóa chặt toàn bộ công thức toán học và bất biến miền của thuật toán lặp lại ngắt quãng **SM-2** trong tầng `Renmei.Domain.Learning` (`Sm2Scheduler`, `ReviewQuality`, `StudyDateResolver`, `UserKanjiProgress`, `ReviewLog`):
@@ -34,9 +34,22 @@ Khóa chặt toàn bộ công thức toán học và bất biến miền của t
 | `CA-15` | Biên hạn ôn `IsDueOnOrBefore` | `CA15_IsDueOnOrBefore_and_StartLearning_enforce_exact_due_date_boundaries_and_idempotency` | `FR-003`, `FR-004` | Thẻ `New` (`DueDate = null` -> `false`), biên `DueDate - 1` (`false`), đúng `DueDate` (`true`), `DueDate + 1` (`true`) và tính idempotent của `StartLearning` |
 | `CA-16` | Biên ngoại lệ đầu vào | `CA16_Guard_clauses_reject_out_of_range_ratings_invalid_EaseFactor_and_negative_parameters` | `FR-003`, `NFR-003` | Từ chối `rating` tại `-1` và `6`, `EaseFactor = 1.2999` / `NaN` / `±Infinity`, tham số âm, `ClientEventId = Guid.Empty` và `timeTakenMs = -1` |
 
-> **Bộ kiểm thử bổ trợ cùng phân hệ:** `LearningDomainTests` (`12` phương thức kiểm thử bất biến thực thể `ReviewQuality`, `ReviewLog.MatchesContext`, `UserKanjiProgress`) và `LearningPersistenceTests` (kiểm thử tích hợp EF Core / SQLite cho ràng buộc `CK_UserKanjiProgress_*`, `CK_ReviewLogs_*`, chống trùng `ClientEventId` và chặn sửa/xóa `ReviewLogs`).
+> **Bộ kiểm thử bổ trợ cùng phân hệ:** `LearningDomainTests` (`13` phương thức kiểm thử bất biến thực thể `ReviewQuality`, `ReviewLog.MatchesContext`, `UserKanjiProgress` chuẩn hóa `UTC` & đơn điệu `LastReviewedAt`) và `LearningPersistenceTests` (kiểm thử tích hợp EF Core cho ràng buộc `CK_UserKanjiProgress_*`, `CK_ReviewLogs_*`, chỉ mục duy nhất `IX_ReviewLogs_ClientEventId` và chặn sửa/xóa `ReviewLogs`).
 
-## 3. Lệnh thực thi kiểm chứng
+## 3. Danh mục Kịch bản Động cơ SM-2 Mở rộng ở Tầng Application (`Sm2EngineServiceTests`)
+
+| Mã ca | Phương thức kiểm thử | Yêu cầu | Nội dung kiểm chứng trọng tâm |
+|---|---|---|---|
+| `APP-SM2-01` | `AC03_SubmitReviewAsync_writes_exact_single_ReviewLog_row_with_all_SM2_metrics_and_deduplicates_retries` | `FR-003 AC-03`, `NFR-003` | Ghi đúng 1 dòng `ReviewLogs` với đầy đủ `Rating`, `PrevInterval`/`NewInterval`, `PrevEase`/`NewEase`, `TimeTakenMs`, `ClientEventId`, `ReviewedAt`; gửi lặp lại cùng `ClientEventId` trả `Duplicate = true`, không sinh dòng thứ 2 và không lộ email PII ra log |
+| `APP-SM2-02` | `AC03_SubmitReviewAsync_persists_null_TimeTakenMs_cleanly_in_single_ReviewLog_row` | `FR-003 AC-03` | Hỗ trợ `TimeTakenMs = null` hợp lệ trong `ReviewLogs` khi thiết bị không đo thời gian phản hồi |
+| `APP-SM2-03` | `AC04_SubmitReviewAsync_promotes_to_Mastered_only_when_Repetitions_at_least_3_and_Interval_at_least_21_and_syncs_KanjiDetail` | `FR-003 AC-02, AC-04`, `FR-005` | Chuỗi nhớ `1 -> 6 -> 15` giữ `Review` ở lượt 3 (`15 < 21`), lên `Mastered` ở lượt 4 (`38 >= 21`), đồng bộ sang `KanjiQueryService.GetAsync` và hạ ngay về `Learning` (`RemainingReview = 1`) khi bấm `Quên` |
+| `APP-SM2-04` | `AC05_Overdue_recall_persists_late_adjusted_interval_and_clamps_future_client_timestamps` | `FR-003 AC-03..AC-05` | Ôn trễ `N = 5` ngày tính `round((6 + 5) * 2.5) = 28` ngày (lên `Mastered` và lưu `NewInterval = 28` vào `ReviewLogs`), đồng thời kẹp `ReviewedAt` tương lai về giờ Server chống gian lận số ngày trễ `N` |
+| `APP-SM2-05` | `SubmitBatchAsync_processes_same_kanji_lapse_and_recovery_deduplicates_within_batch_and_preserves_offline_study_dates` | `FR-003 AC-02, AC-03`, `NFR-003` | Đồng bộ lô offline gồm `Quên` rồi `Nhớ` lại cùng một chữ trong ngày, khử phần tử trùng `ClientEventId` ngay trong batch và bảo toàn ngày học theo múi giờ `Asia/Ho_Chi_Minh` |
+| `APP-SM2-06` | `SubmitReviewAsync_recovers_gracefully_from_concurrent_unique_index_race_and_keeps_single_ReviewLog` | `FR-003 AC-03`, `NFR-003` | Bắt `DbUpdateException` (`Error 2601` / `IX_ReviewLogs_ClientEventId`) khi đua song song, xóa `ChangeTracker` và trả kết quả idempotent `Duplicate = true` với đúng 1 dòng trong `ReviewLogs` |
+| `APP-SM2-07` | `SubmitReview_and_Batch_reject_ClientEventId_reused_across_different_users_or_kanji_without_mutating_state` | `FR-003`, `NFR-003` | Chặn tái sử dụng `ClientEventId` cho người dùng khác hoặc chữ Kanji khác (`ClientEventConflict`) kể cả trong cùng 1 batch mà không ghi dữ liệu |
+| `APP-SM2-08` | `SubmitReview_and_Batch_enforce_active_authenticated_user_Published_kanji_and_valid_payloads` | `FR-003`, `NFR-002` | Chặn tài khoản chưa đăng nhập / bị `Locked`, Kanji chưa `Published` (`Draft` / không tồn tại) và đầu vào lỗi (`FluentValidation`), đảm bảo ghi `0` dòng vào CSDL |
+
+## 4. Lệnh thực thi kiểm chứng
 ```powershell
-dotnet test Renmei.Backend.slnx -c Release --filter "FullyQualifiedName~Renmei.Domain.Tests.Learning" --verbosity normal
+dotnet test Renmei.Backend.slnx -c Release --filter "FullyQualifiedName~Learning" --verbosity normal
 ```

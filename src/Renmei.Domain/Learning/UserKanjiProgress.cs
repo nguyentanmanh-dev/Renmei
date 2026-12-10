@@ -91,6 +91,10 @@ public class UserKanjiProgress
             throw new ArgumentOutOfRangeException(nameof(timeTakenMs));
         }
 
+        var normalizedReviewedAtUtc = reviewedAtUtc.Kind == DateTimeKind.Local
+            ? reviewedAtUtc.ToUniversalTime()
+            : DateTime.SpecifyKind(reviewedAtUtc, DateTimeKind.Utc);
+
         var outcome = Sm2Scheduler.Evaluate(ToSnapshot(), rating, studyDate);
 
         EaseFactor = outcome.NextEaseFactor;
@@ -100,7 +104,9 @@ public class UserKanjiProgress
         DueDate = outcome.NextDueDate;
         State = outcome.NextState;
         IsLeech = outcome.IsLeech;
-        LastReviewedAt = reviewedAtUtc;
+        LastReviewedAt = LastReviewedAt.HasValue && LastReviewedAt.Value > normalizedReviewedAtUtc
+            ? LastReviewedAt.Value
+            : normalizedReviewedAtUtc;
 
         return new ReviewLog(
             UserId,
@@ -112,6 +118,6 @@ public class UserKanjiProgress
             outcome.PreviousIntervalDays,
             outcome.NextIntervalDays,
             timeTakenMs,
-            reviewedAtUtc);
+            normalizedReviewedAtUtc);
     }
 }

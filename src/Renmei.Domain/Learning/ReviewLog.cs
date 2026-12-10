@@ -70,7 +70,9 @@ public class ReviewLog
         PrevInterval = prevInterval;
         NewInterval = newInterval;
         TimeTakenMs = timeTakenMs;
-        ReviewedAt = reviewedAtUtc;
+        ReviewedAt = reviewedAtUtc.Kind == DateTimeKind.Local
+            ? reviewedAtUtc.ToUniversalTime()
+            : DateTime.SpecifyKind(reviewedAtUtc, DateTimeKind.Utc);
     }
 
     public long Id { get; private set; }
