@@ -84,7 +84,8 @@ internal sealed class TestWebApiHost : IAsyncDisposable
     public static async Task<TestWebApiHost> StartAsync(
         ILogEventSink? logSink = null,
         Action<IEndpointRouteBuilder>? configureEndpoints = null,
-        string environmentName = "Production")
+        string environmentName = "Production",
+        TimeProvider? clock = null)
     {
         var signingKey = Convert.ToBase64String(RandomNumberGenerator.GetBytes(48));
         var dbName = $"renmei-test-host-{Guid.NewGuid()}";
@@ -124,7 +125,7 @@ internal sealed class TestWebApiHost : IAsyncDisposable
         builder.Services.AddScoped<IApplicationDbContext>(sp => sp.GetRequiredService<ApplicationDbContext>());
         builder.Services.Configure<PasswordHasherOptions>(o => o.IterationCount = 10_000);
         builder.Services.AddSingleton<Renmei.Application.Abstractions.IPasswordHasher, IdentityPasswordHasher>();
-        builder.Services.AddSingleton(TimeProvider.System);
+        builder.Services.AddSingleton(clock ?? TimeProvider.System);
         builder.Services.AddOptions<Renmei.Application.Features.Auth.TokenOptions>()
             .Bind(builder.Configuration.GetSection("Auth:Tokens"));
         builder.Services.AddOptions<JwtOptions>()
@@ -165,13 +166,20 @@ internal sealed class TestWebApiHost : IAsyncDisposable
         return new TestWebApiHost(app, client, signingKey);
     }
 
-    public async Task<User> SeedUserAsync(string email, string password, params int[] roleIds)
+    public Task<User> SeedUserAsync(string email, string password, params int[] roleIds)
+        => SeedUserWithTimeZoneAsync(email, password, "UTC", roleIds);
+
+    public async Task<User> SeedUserWithTimeZoneAsync(
+        string email,
+        string password,
+        string timeZone,
+        params int[] roleIds)
     {
         using var scope = _app.Services.CreateScope();
         var db = scope.ServiceProvider.GetRequiredService<ApplicationDbContext>();
         var hasher = scope.ServiceProvider.GetRequiredService<Renmei.Application.Abstractions.IPasswordHasher>();
 
-        var user = new User(email, hasher.Hash(password), email, DateTime.UtcNow, emailConfirmed: true);
+        var user = new User(email, hasher.Hash(password), email, DateTime.UtcNow, emailConfirmed: true, timeZone: timeZone);
         foreach (var roleId in roleIds)
         {
             user.AddRole(roleId);

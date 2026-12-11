@@ -1,3 +1,4 @@
+using System.Text.Json.Serialization;
 using Renmei.Domain.Learning;
 
 namespace Renmei.Application.Features.Learning;
@@ -25,7 +26,7 @@ public sealed record StreakStatusDto(
 public sealed record ReviewRequest(
     Guid ClientEventId,
     int KanjiId,
-    int Rating,
+    [property: JsonRequired] int Rating,
     int? TimeTakenMs = null,
     DateTimeOffset? ReviewedAt = null);
 

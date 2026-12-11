@@ -2,7 +2,7 @@
 
 | Phiên bản | Ngày | Trạng thái | Yêu cầu liên kết | Công cụ |
 |---|---|---|---|---|
-| 1.1 | 10-12-2026 | Active | `FR-003` (`AC-01..AC-05`), `FR-004`, `FR-005`, `NFR-002`, `NFR-003`, `ADR-005`, `ADR-007` | xUnit (`.NET 10`, `Release`) |
+| 1.2 | 11-12-2026 | Active | `FR-003` (`AC-01..AC-05`), `FR-004`, `FR-005`, `NFR-002`, `NFR-003`, `ADR-005`, `ADR-007` | xUnit (`.NET 10`, `Release`) |
 
 ## 1. Mục tiêu kiểm thử
 Khóa chặt toàn bộ công thức toán học và bất biến miền của thuật toán lặp lại ngắt quãng **SM-2** trong tầng `Renmei.Domain.Learning` (`Sm2Scheduler`, `ReviewQuality`, `StudyDateResolver`, `UserKanjiProgress`, `ReviewLog`):
@@ -49,7 +49,17 @@ Khóa chặt toàn bộ công thức toán học và bất biến miền của t
 | `APP-SM2-07` | `SubmitReview_and_Batch_reject_ClientEventId_reused_across_different_users_or_kanji_without_mutating_state` | `FR-003`, `NFR-003` | Chặn tái sử dụng `ClientEventId` cho người dùng khác hoặc chữ Kanji khác (`ClientEventConflict`) kể cả trong cùng 1 batch mà không ghi dữ liệu |
 | `APP-SM2-08` | `SubmitReview_and_Batch_enforce_active_authenticated_user_Published_kanji_and_valid_payloads` | `FR-003`, `NFR-002` | Chặn tài khoản chưa đăng nhập / bị `Locked`, Kanji chưa `Published` (`Draft` / không tồn tại) và đầu vào lỗi (`FluentValidation`), đảm bảo ghi `0` dòng vào CSDL |
 
-## 4. Lệnh thực thi kiểm chứng
+## 4. Danh mục Kịch bản API & Tích hợp HTTP `POST /api/v1/reviews` (`ReviewIntegrationTests`, `EndpointSecurityTests`)
+
+| Mã ca | Phương thức kiểm thử | Yêu cầu | Nội dung kiểm chứng trọng tâm |
+|---|---|---|---|
+| `WEB-SM2-01` | `PostReviews_computes_next_review_schedule_across_multi_day_SM2_lifecycle_and_syncs_KanjiDetail_over_HTTP` | `FR-003 AC-01..AC-05`, `FR-005` | Vòng đời HTTP nhiều ngày theo múi giờ `Asia/Ho_Chi_Minh` (`23:50 -> 00:10 -> ôn trễ N = 4 ngày -> Quên`): kiểm chứng JSON hợp đồng `ReviewResult` (`state` chuỗi enum, `intervalDays`, `easeFactor`, `nextReviewDate`, `remainingReview`, `duplicate`) và đồng bộ `Mastered` trên `GET /api/v1/kanji/{id}` |
+| `WEB-SM2-02` | `PostReviews_is_idempotent_on_duplicate_retries_and_concurrent_burst_and_returns_409_on_context_mismatch` | `FR-003 AC-03`, `NFR-003` | Gửi lặp tuần tự 3 lần và bắn đồng thời 6 request cùng `clientEventId` qua HTTP đều trả `200 OK`, giữ nguyên `nextReviewDate` và ghi đúng 1 dòng `ReviewLogs`; dùng lại `clientEventId` khác chữ/khác người dùng trả `409 Conflict` (`review-client-event-conflict`) |
+| `WEB-SM2-03` | `PostReviews_enforces_authentication_missing_rating_protection_validation_404_and_pii_hygiene` | `FR-003`, `NFR-002` | `401` khi thiếu JWT hoặc tài khoản bị khóa, `400` khi JSON thiếu trường bắt buộc `"rating"` (không ngầm chấm `0` điểm), `200` khi gửi tường minh `"rating": 0`, gom đủ khóa lỗi `FluentValidation` camelCase + `correlationId`, `404` cho Kanji `Draft`/không tồn tại và không lộ PII trên Serilog |
+| `WEB-SM2-04` | `ReviewController_maps_all_LearningError_codes_to_expected_ProblemDetails` | `FR-003` | Unit test cô lập trên `ReviewController` kiểm chứng ánh xạ đầy đủ 4 mã `LearningError` sang `ProblemDetails` (`401`, `404`, `409`, `400`) |
+| `WEB-SM2-05` | `ReviewController_requires_authentication_without_AllowAnonymous` | `FR-003`, `NFR-002` | Ràng buộc kiến trúc `[Authorize]` trên `ReviewController`, không gắn `[AllowAnonymous]` |
+
+## 5. Lệnh thực thi kiểm chứng
 ```powershell
-dotnet test Renmei.Backend.slnx -c Release --filter "FullyQualifiedName~Learning" --verbosity normal
+dotnet test Renmei.Backend.slnx -c Release --verbosity normal
 ```
