@@ -166,4 +166,46 @@ public sealed class UserDomainTests
         var deleteEx = Assert.Throws<DomainException>(() => user.SoftDelete(Guid.Empty, FixedNow));
         Assert.Equal("user-actor-required", deleteEx.Code);
     }
+
+    [Fact]
+    [Trait("Requirement", "FR-002")]
+    [Trait("Requirement", "FR-004")]
+    public void EffectiveJlptLevel_SetCurrentLevel_and_IsKanjiLevelUnlocked_enforce_JLPT_5_to_1_progression_rules()
+    {
+        var user = new User("learner@renmei.vn", "hash", "Learner", FixedNow, emailConfirmed: true);
+
+        // Mặc định khi chưa làm Placement Test: CurrentLevel = null -> EffectiveJlptLevel = 5 (N5)
+        Assert.Null(user.CurrentLevel);
+        Assert.Equal(5, user.EffectiveJlptLevel);
+        Assert.True(user.IsKanjiLevelUnlocked(5));
+        Assert.False(user.IsKanjiLevelUnlocked(4));
+        Assert.False(user.IsKanjiLevelUnlocked(3));
+        Assert.False(user.IsKanjiLevelUnlocked(2));
+        Assert.False(user.IsKanjiLevelUnlocked(1));
+
+        // Khi người học ở trình độ N3 (level = 3): mở khóa N5 (5), N4 (4), N3 (3); khóa N2 (2) và N1 (1)
+        user.SetCurrentLevel(3);
+        Assert.Equal(3, user.CurrentLevel);
+        Assert.Equal(3, user.EffectiveJlptLevel);
+        Assert.True(user.IsKanjiLevelUnlocked(5));
+        Assert.True(user.IsKanjiLevelUnlocked(4));
+        Assert.True(user.IsKanjiLevelUnlocked(3));
+        Assert.False(user.IsKanjiLevelUnlocked(2));
+        Assert.False(user.IsKanjiLevelUnlocked(1));
+
+        // Khi đạt N1 (level = 1): mở khóa toàn bộ N5..N1
+        user.SetCurrentLevel(1);
+        for (var lvl = 1; lvl <= 5; lvl++)
+        {
+            Assert.True(user.IsKanjiLevelUnlocked(lvl));
+        }
+
+        var lowEx = Assert.Throws<DomainException>(() => user.SetCurrentLevel(0));
+        Assert.Equal("user-invalid-level", lowEx.Code);
+        var highEx = Assert.Throws<DomainException>(() => user.SetCurrentLevel(6));
+        Assert.Equal("user-invalid-level", highEx.Code);
+
+        Assert.Throws<ArgumentOutOfRangeException>(() => user.IsKanjiLevelUnlocked(0));
+        Assert.Throws<ArgumentOutOfRangeException>(() => user.IsKanjiLevelUnlocked(6));
+    }
 }

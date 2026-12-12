@@ -53,6 +53,7 @@ public sealed class DependencyInjectionTests
         Assert.NotNull(sp.GetRequiredService<IAdminKanjiService>());
         Assert.NotNull(sp.GetRequiredService<IAdminUserService>());
         Assert.NotNull(sp.GetRequiredService<IAuditLogQueryService>());
+        Assert.NotNull(sp.GetRequiredService<IDailyQueueService>());
         Assert.NotNull(sp.GetRequiredService<ISm2EngineService>());
 
         Assert.NotNull(sp.GetRequiredService<IValidator<RegisterRequest>>());
@@ -66,6 +67,7 @@ public sealed class DependencyInjectionTests
         Assert.NotNull(sp.GetRequiredService<IValidator<UpdateUserRolesRequest>>());
         Assert.NotNull(sp.GetRequiredService<IValidator<UpdateUserStatusRequest>>());
         Assert.NotNull(sp.GetRequiredService<IValidator<ListAuditLogsRequest>>());
+        Assert.NotNull(sp.GetRequiredService<IValidator<StartLearningRequest>>());
         Assert.NotNull(sp.GetRequiredService<IValidator<ReviewRequest>>());
         Assert.NotNull(sp.GetRequiredService<IValidator<ReviewBatchRequest>>());
     }

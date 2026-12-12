@@ -287,4 +287,22 @@ public sealed class LearningDomainTests
         Assert.Equal(DateTime.SpecifyKind(olderUnspecifiedTime, DateTimeKind.Utc), replayedLog.ReviewedAt);
         Assert.Equal(expectedLatestUtc, progress.LastReviewedAt);
     }
+
+    [Fact]
+    [Trait("Requirement", "FR-004")]
+    public void StudyDateResolver_GetUtcDayRange_computes_exact_24h_UTC_bounds_for_Vietnam_and_UTC()
+    {
+        var studyDay = new DateOnly(2026, 12, 12);
+
+        var (vnStartUtc, vnEndUtc) = StudyDateResolver.GetUtcDayRange(studyDay, "Asia/Ho_Chi_Minh");
+        Assert.Equal(new DateTime(2026, 12, 11, 17, 0, 0, DateTimeKind.Utc), vnStartUtc);
+        Assert.Equal(new DateTime(2026, 12, 12, 17, 0, 0, DateTimeKind.Utc), vnEndUtc);
+
+        var (utcStart, utcEnd) = StudyDateResolver.GetUtcDayRange(studyDay, "UTC");
+        Assert.Equal(new DateTime(2026, 12, 12, 0, 0, 0, DateTimeKind.Utc), utcStart);
+        Assert.Equal(new DateTime(2026, 12, 13, 0, 0, 0, DateTimeKind.Utc), utcEnd);
+
+        var (maxStart, maxEnd) = StudyDateResolver.GetUtcDayRange(DateOnly.MaxValue, "UTC");
+        Assert.True(maxEnd > maxStart);
+    }
 }
