@@ -5,6 +5,10 @@ namespace Renmei.Domain.Users;
 
 public class User
 {
+    public const int MinJlptLevel = 1;
+    public const int MaxJlptLevel = 5;
+    public const int DefaultStarterJlptLevel = MaxJlptLevel;
+
     private readonly List<UserRole> _roles = [];
 
     private User() { }
@@ -151,6 +155,34 @@ public class User
     }
 
     public TimeOnly? PreferredStudyTime { get; private set; }
+
+    public int EffectiveJlptLevel => CurrentLevel ?? DefaultStarterJlptLevel;
+
+    public void SetCurrentLevel(int level)
+    {
+        if (level is < MinJlptLevel or > MaxJlptLevel)
+        {
+            throw new DomainException(
+                "user-invalid-level",
+                $"JLPT level must be between {MinJlptLevel} (N1) and {MaxJlptLevel} (N5).");
+        }
+
+        CurrentLevel = level;
+    }
+
+    public bool IsKanjiLevelUnlocked(int kanjiJlptLevel)
+    {
+        if (kanjiJlptLevel is < MinJlptLevel or > MaxJlptLevel)
+        {
+            throw new ArgumentOutOfRangeException(
+                nameof(kanjiJlptLevel),
+                $"Kanji JLPT level must be between {MinJlptLevel} and {MaxJlptLevel}.");
+        }
+
+        // Trong quy ước JLPT số nguyên 5..1 (N5 dễ nhất = 5, N1 khó nhất = 1):
+        // Người học ở trình độ L được mở khóa các chữ từ N5 (5) tới đúng trình độ L (kanjiJlptLevel >= L).
+        return kanjiJlptLevel >= EffectiveJlptLevel;
+    }
 
     public void SetPreferredStudyTime(TimeOnly? value)
     {

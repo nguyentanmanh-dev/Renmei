@@ -1,0 +1,410 @@
+using FluentValidation;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Logging;
+using Renmei.Application.Abstractions;
+using Renmei.Application.Features.Kanji;
+using Renmei.Domain.Enums;
+using Renmei.Domain.Learning;
+
+namespace Renmei.Application.Features.Learning;
+
+public sealed class DailyQueueService(
+    IApplicationDbContext db,
+    ICurrentUser currentUser,
+    ILogger<DailyQueueService> logger,
+    TimeProvider? clock = null,
+    IValidator<StartLearningRequest>? startValidator = null) : IDailyQueueService
+{
+    private readonly TimeProvider _clock = clock ?? TimeProvider.System;
+    private readonly IValidator<StartLearningRequest> _startValidator = startValidator ?? new StartLearningRequestValidator();
+
+    public async Task<LearningResult<DailyQueueDto>> StartLearningNewKanjiAsync(
+        StartLearningRequest request,
+        CancellationToken ct = default)
+    {
+        ArgumentNullException.ThrowIfNull(request);
+
+        var validation = await _startValidator.ValidateAsync(request, ct);
+        if (!validation.IsValid)
+        {
+            return new(default, LearningError.InvalidInput, validation.Errors[0].ErrorMessage);
+        }
+
+        if (currentUser.UserId is not { } userId || userId == Guid.Empty)
+        {
+            return new(default, LearningError.Unauthorized, "Authenticated user identity is required.");
+        }
+
+        var user = await db.Users
+            .AsNoTracking()
+            .FirstOrDefaultAsync(u => u.Id == userId, ct);
+
+        if (user is null || !user.CanSignIn)
+        {
+            return new(default, LearningError.Unauthorized, "User account is inactive or not found.");
+        }
+
+        var effectiveLevel = user.EffectiveJlptLevel;
+        var requestedIds = request.KanjiIds is { Count: > 0 }
+            ? request.KanjiIds.Distinct().ToList()
+            : null;
+
+        if (requestedIds is not null)
+        {
+            var foundKanji = await db.Kanji
+                .AsNoTracking()
+                .Where(k => requestedIds.Contains(k.Id) && k.Status == KanjiStatus.Published)
+                .Select(k => new { k.Id, k.JlptLevel })
+                .ToListAsync(ct);
+
+            if (foundKanji.Count != requestedIds.Count)
+            {
+                var foundSet = foundKanji.Select(k => k.Id).ToHashSet();
+                var missingId = requestedIds.First(id => !foundSet.Contains(id));
+                return new(default, LearningError.KanjiNotFound, $"Published Kanji '{missingId}' was not found.");
+            }
+
+            var kanjiLevelMap = foundKanji.ToDictionary(k => k.Id, k => k.JlptLevel);
+            foreach (var id in requestedIds)
+            {
+                var jlptLevel = kanjiLevelMap[id];
+                if (!user.IsKanjiLevelUnlocked(jlptLevel))
+                {
+                    return new(
+                        default,
+                        LearningError.KanjiLevelLocked,
+                        $"Kanji '{id}' (JLPT N{jlptLevel}) is locked for user level N{effectiveLevel}.");
+                }
+            }
+        }
+
+        var nowUtc = _clock.GetUtcNow().UtcDateTime;
+        var todayStudyDate = StudyDateResolver.ResolveStudyDate(nowUtc, user.TimeZone);
+        var (dayStartUtc, dayEndUtc) = StudyDateResolver.GetUtcDayRange(todayStudyDate, user.TimeZone);
+
+        for (var attempt = 0; ; attempt++)
+        {
+            try
+            {
+                return await db.ExecuteInTransactionAsync(async token =>
+                {
+                    var (completedToday, firstReviewedTodayCount) = await GetTodayReviewStatsAsync(
+                        userId,
+                        dayStartUtc,
+                        dayEndUtc,
+                        token);
+
+                    var pendingNewCount = await db.UserKanjiProgress
+                        .AsNoTracking()
+                        .CountAsync(
+                            p => p.UserId == userId
+                                 && p.State == KanjiProgressState.Learning
+                                 && p.LastReviewedAt == null
+                                 && p.Repetitions == 0
+                                 && p.LapseCount == 0
+                                 && p.DueDate != null
+                                 && p.DueDate <= todayStudyDate,
+                            token);
+
+                    var introducedTodayCount = pendingNewCount + firstReviewedTodayCount;
+                    var remainingDailyNewQuota = Math.Max(0, user.DailyNewCardGoal - introducedTodayCount);
+
+                    if (requestedIds is not null)
+                    {
+                        var existingProgress = await db.UserKanjiProgress
+                            .Where(p => p.UserId == userId && requestedIds.Contains(p.KanjiId))
+                            .ToDictionaryAsync(p => p.KanjiId, token);
+
+                        var newlyUnlockingIds = requestedIds
+                            .Where(id => !existingProgress.TryGetValue(id, out var p) || p.State == KanjiProgressState.New)
+                            .ToList();
+
+                        if (newlyUnlockingIds.Count > remainingDailyNewQuota)
+                        {
+                            return new LearningResult<DailyQueueDto>(
+                                default,
+                                LearningError.DailyGoalExceeded,
+                                $"Requested {newlyUnlockingIds.Count} new Kanji cards, exceeding remaining daily quota of {remainingDailyNewQuota} (daily goal: {user.DailyNewCardGoal}).");
+                        }
+
+                        foreach (var id in newlyUnlockingIds)
+                        {
+                            if (existingProgress.TryGetValue(id, out var existing))
+                            {
+                                existing.StartLearning(todayStudyDate);
+                            }
+                            else
+                            {
+                                var created = new UserKanjiProgress(userId, id);
+                                created.StartLearning(todayStudyDate);
+                                db.UserKanjiProgress.Add(created);
+                            }
+                        }
+
+                        if (newlyUnlockingIds.Count > 0)
+                        {
+                            await db.SaveChangesAsync(token);
+                            logger.LogInformation(
+                                "Unlocked {UnlockedCount} explicit new Kanji cards for user {UserId} at JLPT level N{JlptLevel}.",
+                                newlyUnlockingIds.Count,
+                                userId,
+                                effectiveLevel);
+                        }
+                    }
+                    else if (remainingDailyNewQuota > 0)
+                    {
+                        var startedKanjiIds = await db.UserKanjiProgress
+                            .AsNoTracking()
+                            .Where(p => p.UserId == userId && p.State != KanjiProgressState.New)
+                            .Select(p => p.KanjiId)
+                            .ToListAsync(token);
+
+                        var candidateIds = await db.Kanji
+                            .AsNoTracking()
+                            .Where(k => k.Status == KanjiStatus.Published
+                                        && k.JlptLevel >= effectiveLevel
+                                        && !startedKanjiIds.Contains(k.Id))
+                            .OrderBy(k => k.JlptLevel == effectiveLevel ? 0 : 1)
+                            .ThenByDescending(k => k.JlptLevel)
+                            .ThenBy(k => k.Id)
+                            .Take(remainingDailyNewQuota)
+                            .Select(k => k.Id)
+                            .ToListAsync(token);
+
+                        if (candidateIds.Count > 0)
+                        {
+                            var existingNewRows = await db.UserKanjiProgress
+                                .Where(p => p.UserId == userId && candidateIds.Contains(p.KanjiId))
+                                .ToDictionaryAsync(p => p.KanjiId, token);
+
+                            foreach (var id in candidateIds)
+                            {
+                                if (existingNewRows.TryGetValue(id, out var existing))
+                                {
+                                    existing.StartLearning(todayStudyDate);
+                                }
+                                else
+                                {
+                                    var created = new UserKanjiProgress(userId, id);
+                                    created.StartLearning(todayStudyDate);
+                                    db.UserKanjiProgress.Add(created);
+                                }
+                            }
+
+                            await db.SaveChangesAsync(token);
+                            logger.LogInformation(
+                                "Auto-unlocked {UnlockedCount} new Kanji cards for user {UserId} at JLPT level N{JlptLevel}.",
+                                candidateIds.Count,
+                                userId,
+                                effectiveLevel);
+                        }
+                    }
+
+                    var queue = await BuildDailyQueueCoreAsync(
+                        userId,
+                        user.DailyNewCardGoal,
+                        effectiveLevel,
+                        todayStudyDate,
+                        completedToday,
+                        token);
+
+                    return new LearningResult<DailyQueueDto>(queue);
+                }, ct);
+            }
+            catch (DbUpdateException ex) when (attempt == 0 && IsUniqueConstraintViolation(ex))
+            {
+                db.ClearChangeTracker();
+            }
+        }
+    }
+
+    public async Task<LearningResult<DailyQueueDto>> GetTodayQueueAsync(CancellationToken ct = default)
+    {
+        if (currentUser.UserId is not { } userId || userId == Guid.Empty)
+        {
+            return new(default, LearningError.Unauthorized, "Authenticated user identity is required.");
+        }
+
+        var user = await db.Users
+            .AsNoTracking()
+            .FirstOrDefaultAsync(u => u.Id == userId, ct);
+
+        if (user is null || !user.CanSignIn)
+        {
+            return new(default, LearningError.Unauthorized, "User account is inactive or not found.");
+        }
+
+        var nowUtc = _clock.GetUtcNow().UtcDateTime;
+        var todayStudyDate = StudyDateResolver.ResolveStudyDate(nowUtc, user.TimeZone);
+        var (dayStartUtc, dayEndUtc) = StudyDateResolver.GetUtcDayRange(todayStudyDate, user.TimeZone);
+        var (completedToday, _) = await GetTodayReviewStatsAsync(userId, dayStartUtc, dayEndUtc, ct);
+
+        var queue = await BuildDailyQueueCoreAsync(
+            userId,
+            user.DailyNewCardGoal,
+            user.EffectiveJlptLevel,
+            todayStudyDate,
+            completedToday,
+            ct);
+
+        return new(queue);
+    }
+
+    private async Task<(int CompletedToday, int FirstReviewedTodayCount)> GetTodayReviewStatsAsync(
+        Guid userId,
+        DateTime dayStartUtc,
+        DateTime dayEndUtc,
+        CancellationToken ct)
+    {
+        var todayReviewedKanjiIds = await db.ReviewLogs
+            .AsNoTracking()
+            .Where(r => r.UserId == userId && r.ReviewedAt >= dayStartUtc && r.ReviewedAt < dayEndUtc)
+            .Select(r => r.KanjiId)
+            .Distinct()
+            .ToListAsync(ct);
+
+        if (todayReviewedKanjiIds.Count == 0)
+        {
+            return (0, 0);
+        }
+
+        var previouslyReviewedCount = await db.ReviewLogs
+            .AsNoTracking()
+            .Where(r => r.UserId == userId
+                        && todayReviewedKanjiIds.Contains(r.KanjiId)
+                        && r.ReviewedAt < dayStartUtc)
+            .Select(r => r.KanjiId)
+            .Distinct()
+            .CountAsync(ct);
+
+        return (todayReviewedKanjiIds.Count, todayReviewedKanjiIds.Count - previouslyReviewedCount);
+    }
+
+    private async Task<DailyQueueDto> BuildDailyQueueCoreAsync(
+        Guid userId,
+        int dailyGoal,
+        int effectiveLevel,
+        DateOnly todayStudyDate,
+        int completedToday,
+        CancellationToken ct)
+    {
+        var dueProgressList = await db.UserKanjiProgress
+            .AsNoTracking()
+            .Where(p => p.UserId == userId
+                        && p.State != KanjiProgressState.New
+                        && p.DueDate != null
+                        && p.DueDate <= todayStudyDate)
+            .ToListAsync(ct);
+
+        if (dueProgressList.Count == 0)
+        {
+            return new DailyQueueDto(
+                Date: todayStudyDate,
+                NewCardsCount: 0,
+                ReviewCardsCount: 0,
+                DailyGoal: dailyGoal,
+                CompletedToday: completedToday,
+                Items: []);
+        }
+
+        var dueKanjiIds = dueProgressList.Select(p => p.KanjiId).Distinct().ToList();
+        var kanjiDetailsById = await db.Kanji
+            .AsNoTracking()
+            .Where(k => dueKanjiIds.Contains(k.Id) && k.Status == KanjiStatus.Published)
+            .Select(k => new KanjiDetailDto(
+                k.Id,
+                k.Character,
+                k.JlptLevel,
+                k.StrokeCount,
+                k.Radical,
+                k.MnemonicVi,
+                k.MnemonicImageUrl,
+                k.StrokeOrderAnimationUrl,
+                k.AudioUrl,
+                k.Readings
+                    .OrderBy(x => x.Id)
+                    .Select(x => new ReadingDto(x.Type, x.Reading, x.Romaji))
+                    .ToList(),
+                k.Meanings
+                    .OrderBy(m => m.SortOrder)
+                    .ThenBy(m => m.Id)
+                    .Select(m => new MeaningDto(m.Language, m.Type, m.Text))
+                    .ToList(),
+                k.ExampleWords
+                    .OrderBy(e => e.SortOrder)
+                    .ThenBy(e => e.Id)
+                    .Select(e => new ExampleWordDto(e.Word, e.Reading, e.MeaningVi, e.SentenceJa))
+                    .ToList(),
+                KanjiProgressState.New))
+            .ToDictionaryAsync(k => k.Id, ct);
+
+        var items = new List<QueueItemDto>(dueProgressList.Count);
+        foreach (var progress in dueProgressList)
+        {
+            if (!kanjiDetailsById.TryGetValue(progress.KanjiId, out var detail))
+            {
+                continue;
+            }
+
+            var kind = ClassifyQueueItemKind(progress, todayStudyDate);
+            items.Add(new QueueItemDto(
+                KanjiId: progress.KanjiId,
+                Kind: kind,
+                DueDate: progress.DueDate!.Value,
+                Kanji: detail with { State = progress.State }));
+        }
+
+        // Thứ tự ưu tiên chuẩn FR-004 AC-03: Chữ quên hoặc quá hạn (Overdue) -> Ôn đúng hạn (Review) -> Chữ mới (New)
+        var orderedItems = items
+            .OrderBy(i => i.Kind switch
+            {
+                QueueItemKind.Overdue => 0,
+                QueueItemKind.Review => 1,
+                _ => 2
+            })
+            .ThenBy(i => i.Kind == QueueItemKind.New
+                ? (i.Kanji.JlptLevel == effectiveLevel ? 0 : 1)
+                : i.DueDate.DayNumber)
+            .ThenBy(i => i.Kind == QueueItemKind.New ? -i.Kanji.JlptLevel : 0)
+            .ThenBy(i => i.KanjiId)
+            .ToList();
+
+        var newCardsCount = orderedItems.Count(i => i.Kind == QueueItemKind.New);
+        var reviewCardsCount = orderedItems.Count - newCardsCount;
+
+        return new DailyQueueDto(
+            Date: todayStudyDate,
+            NewCardsCount: newCardsCount,
+            ReviewCardsCount: reviewCardsCount,
+            DailyGoal: dailyGoal,
+            CompletedToday: completedToday,
+            Items: orderedItems);
+    }
+
+    private static QueueItemKind ClassifyQueueItemKind(UserKanjiProgress progress, DateOnly todayStudyDate)
+    {
+        if (progress.State == KanjiProgressState.Learning
+            && progress.LastReviewedAt is null
+            && progress.Repetitions == 0
+            && progress.LapseCount == 0)
+        {
+            return QueueItemKind.New;
+        }
+
+        if (progress.DueDate!.Value < todayStudyDate
+            || (progress.State == KanjiProgressState.Learning && progress.LapseCount > 0 && progress.Repetitions == 0))
+        {
+            return QueueItemKind.Overdue;
+        }
+
+        return QueueItemKind.Review;
+    }
+
+    private static bool IsUniqueConstraintViolation(DbUpdateException ex)
+    {
+        var message = ex.InnerException?.Message ?? ex.Message;
+        return message.Contains("2601", StringComparison.Ordinal)
+            || message.Contains("2627", StringComparison.Ordinal)
+            || message.Contains("UNIQUE", StringComparison.OrdinalIgnoreCase);
+    }
+}

@@ -3,6 +3,25 @@ using Renmei.Domain.Learning;
 
 namespace Renmei.Application.Features.Learning;
 
+public sealed class StartLearningRequestValidator : AbstractValidator<StartLearningRequest>
+{
+    public const int MaxRequestedCards = 100;
+
+    public StartLearningRequestValidator()
+    {
+        When(x => x.KanjiIds is not null, () =>
+        {
+            RuleFor(x => x.KanjiIds!)
+                .Must(ids => ids.Count <= MaxRequestedCards)
+                .WithMessage($"Cannot request more than {MaxRequestedCards} Kanji items at once.");
+
+            RuleForEach(x => x.KanjiIds!)
+                .GreaterThan(0)
+                .WithMessage("Each KanjiId must be greater than 0.");
+        });
+    }
+}
+
 public sealed class ReviewRequestValidator : AbstractValidator<ReviewRequest>
 {
     public ReviewRequestValidator()

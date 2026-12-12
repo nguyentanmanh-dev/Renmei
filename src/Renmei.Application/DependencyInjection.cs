@@ -22,6 +22,7 @@ public static class DependencyInjection
         services.AddScoped<IAdminKanjiService, AdminKanjiService>();
         services.AddScoped<IAdminUserService, AdminUserService>();
         services.AddScoped<IAuditLogQueryService, AuditLogQueryService>();
+        services.AddScoped<IDailyQueueService, DailyQueueService>();
         services.AddScoped<ISm2EngineService, Sm2EngineService>();
         services.AddScoped<ITokenService, TokenService>();
         return services;

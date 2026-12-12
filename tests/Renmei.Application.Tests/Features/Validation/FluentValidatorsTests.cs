@@ -196,5 +196,13 @@ public sealed class FluentValidatorsTests
         Assert.Contains(nestedResult.Errors, e => e.PropertyName == "Reviews[1].ClientEventId");
         Assert.Contains(nestedResult.Errors, e => e.PropertyName == "Reviews[1].Rating");
         Assert.Contains(nestedResult.Errors, e => e.PropertyName == "Reviews[1].TimeTakenMs");
+
+        var startValidator = new StartLearningRequestValidator();
+        Assert.True(startValidator.Validate(new StartLearningRequest(null)).IsValid);
+        Assert.True(startValidator.Validate(new StartLearningRequest([])).IsValid);
+        Assert.True(startValidator.Validate(new StartLearningRequest([1, 2, 3])).IsValid);
+        Assert.False(startValidator.Validate(new StartLearningRequest([1, 0])).IsValid);
+        Assert.False(startValidator.Validate(new StartLearningRequest([-5])).IsValid);
+        Assert.False(startValidator.Validate(new StartLearningRequest(Enumerable.Range(1, StartLearningRequestValidator.MaxRequestedCards + 1).ToList())).IsValid);
     }
 }

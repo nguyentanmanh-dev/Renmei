@@ -16,7 +16,7 @@ Importer (CLI Pipeline: Kiểm tra bản quyền nguồn, đối chiếu Hán Vi
 
 ### Các dự án kiểm thử (`tests/`)
 - `Renmei.Domain.Tests`: Kiểm thử bất biến thực thể `Kanji`, `User`, `UserKanjiProgress`, `ReviewLog`, `ReviewQuality`, `Sm2Scheduler`, `StudyDateResolver`.
-- `Renmei.Application.Tests`: Kiểm thử dịch vụ `AuthService`, `TokenService`, `Sm2EngineService`, `KanjiQueryService`, `AdminKanjiService`, `AdminUserService`, `AuditLogQueryService`.
+- `Renmei.Application.Tests`: Kiểm thử dịch vụ `AuthService`, `TokenService`, `Sm2EngineService`, `DailyQueueService`, `KanjiQueryService`, `AdminKanjiService`, `AdminUserService`, `AuditLogQueryService`.
 - `Renmei.Infrastructure.Tests`: Kiểm thử `JwtAccessTokenGenerator`, `IdentityPasswordHasher` (`210k` vòng), `AdminSeeder`.
 - `Renmei.Architecture.Tests`: Kiểm thử ranh giới Clean Architecture, khóa phiên bản `.NET 10`, bảo mật Endpoint/Policy, Serilog redaction và tích hợp HTTP toàn luồng.
 - `Importer.Tests`: Kiểm thử bộ nạp và xác thực bản quyền học liệu Kanji.

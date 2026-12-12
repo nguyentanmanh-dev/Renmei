@@ -1,4 +1,5 @@
 using System.Text.Json.Serialization;
+using Renmei.Application.Features.Kanji;
 using Renmei.Domain.Learning;
 
 namespace Renmei.Application.Features.Learning;
@@ -8,13 +9,39 @@ public enum LearningError
     Unauthorized,
     InvalidInput,
     KanjiNotFound,
-    ClientEventConflict
+    ClientEventConflict,
+    KanjiLevelLocked,
+    DailyGoalExceeded
 }
 
 public sealed record LearningResult<T>(T? Value, LearningError? Error = null, string? Detail = null)
 {
     public bool IsSuccess => Error is null;
 }
+
+public enum QueueItemKind
+{
+    Overdue,
+    Review,
+    New
+}
+
+public sealed record StartLearningRequest(
+    IReadOnlyList<int>? KanjiIds = null);
+
+public sealed record QueueItemDto(
+    int KanjiId,
+    QueueItemKind Kind,
+    DateOnly DueDate,
+    KanjiDetailDto Kanji);
+
+public sealed record DailyQueueDto(
+    DateOnly Date,
+    int NewCardsCount,
+    int ReviewCardsCount,
+    int DailyGoal,
+    int CompletedToday,
+    IReadOnlyList<QueueItemDto> Items);
 
 public sealed record StreakStatusDto(
     int CurrentStreak,
