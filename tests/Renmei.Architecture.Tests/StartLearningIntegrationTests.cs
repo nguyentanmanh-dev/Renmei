@@ -304,4 +304,115 @@ public sealed class StartLearningIntegrationTests
             Assert.Equal(expectedType, Assert.IsType<ProblemDetails>(errResult.Value).Type);
         }
     }
+
+    /// <summary>
+    /// Kiểm thử toàn luồng HTTP GET /api/v1/queue/today (QueueController):
+    /// Tự động gom thẻ ôn + thẻ mới theo múi giờ người học, tạm dừng nạp thẻ mới khi tồn đọng chạm ngưỡng quá tải (15 thẻ quá hạn cho mục tiêu 4),
+    /// phục hồi nạp đủ 4 thẻ mới sau khi học viên giải quyết tồn đọng qua POST /api/v1/reviews và đồng bộ bảng DailyQueues.
+    /// </summary>
+    [Fact]
+    [Trait("Requirement", "FR-004")]
+    public async Task GetQueueToday_combines_reviews_and_new_cards_adjusts_for_overdue_backlog_and_syncs_with_PostReviews_over_HTTP()
+    {
+        var clock = new MutableTimeProvider(new DateTimeOffset(2026, 12, 13, 9, 0, 0, TimeSpan.Zero));
+        await using var host = await TestWebApiHost.StartAsync(clock: clock);
+
+        var learner = await host.SeedUserWithTimeZoneAsync("queue-today@renmei.vn", "StrongPassword#2026", "Asia/Ho_Chi_Minh", RoleIds.User);
+        await ConfigureLearnerLevelAndGoalAsync(host, learner.Id, currentLevel: 5, dailyNewCardGoal: 4);
+
+        var kanjiIds = new List<int>();
+        for (var i = 0; i < 22; i++)
+        {
+            var ch = char.ConvertFromUtf32(0x5100 + i);
+            kanjiIds.Add(await SeedKanjiWithMediaAsync(host, ch, level: 5, hanViet: $"tự {i}"));
+        }
+
+        // Gieo sẵn 15 thẻ quá hạn từ 3 ngày trước (chạm trần quá tải MinOverdueHardThreshold = 15 của mục tiêu 4)
+        using (var seedScope = host.Services.CreateScope())
+        {
+            var db = seedScope.ServiceProvider.GetRequiredService<ApplicationDbContext>();
+            var pastStudyDate = new DateOnly(2026, 12, 9);
+            var pastUtc = new DateTime(2026, 12, 9, 8, 0, 0, DateTimeKind.Utc);
+
+            foreach (var id in kanjiIds.Take(15))
+            {
+                var p = new UserKanjiProgress(learner.Id, id);
+                var log = p.RecordReview(Guid.NewGuid(), ReviewQuality.ButtonGood, 800, pastStudyDate, pastUtc);
+                db.UserKanjiProgress.Add(p);
+                db.ReviewLogs.Add(log);
+            }
+
+            await db.SaveChangesAsync();
+        }
+
+        var nowWallUtc = DateTime.UtcNow;
+        var token = host.CreateCustomAccessToken(learner.Id, nowWallUtc.AddMinutes(-1), nowWallUtc.AddHours(1), RoleNames.User);
+
+        // 1. Mở GET /api/v1/queue/today khi đang tồn đọng 15 thẻ quá hạn -> newCardsCount bị điều chỉnh về 0
+        var throttledResp = await host.Client.SendAsync(TestWebApiHost.WithBearer(HttpMethod.Get, "/api/v1/queue/today", token));
+        Assert.Equal(HttpStatusCode.OK, throttledResp.StatusCode);
+        var throttledQueue = await throttledResp.Content.ReadFromJsonAsync<DailyQueueDto>(TestWebApiHost.JsonOptions);
+        Assert.NotNull(throttledQueue);
+        Assert.Equal(new DateOnly(2026, 12, 13), throttledQueue.Date);
+        Assert.Equal(15, throttledQueue.ReviewCardsCount);
+        Assert.Equal(0, throttledQueue.NewCardsCount);
+        Assert.All(throttledQueue.Items, item => Assert.Equal(QueueItemKind.Overdue, item.Kind));
+
+        // 2. Học viên ôn 11 thẻ quá hạn qua POST /api/v1/reviews -> tồn đọng chỉ còn 4 (<= ngưỡng mềm 5)
+        foreach (var id in kanjiIds.Take(11))
+        {
+            var revResp = await host.Client.SendAsync(TestWebApiHost.WithBearer(
+                HttpMethod.Post,
+                "/api/v1/reviews",
+                token,
+                JsonContent.Create(new ReviewRequest(Guid.NewGuid(), id, ReviewQuality.ButtonGood, 750))));
+            Assert.Equal(HttpStatusCode.OK, revResp.StatusCode);
+        }
+
+        // 3. Gọi lại GET /api/v1/queue/today -> tự động nạp bù đủ 4 thẻ mới, xếp sau 4 thẻ quá hạn còn lại
+        var recoveredResp = await host.Client.SendAsync(TestWebApiHost.WithBearer(HttpMethod.Get, "/api/v1/queue/today", token));
+        Assert.Equal(HttpStatusCode.OK, recoveredResp.StatusCode);
+        var recoveredQueue = await recoveredResp.Content.ReadFromJsonAsync<DailyQueueDto>(TestWebApiHost.JsonOptions);
+        Assert.NotNull(recoveredQueue);
+        Assert.Equal(4, recoveredQueue.ReviewCardsCount);
+        Assert.Equal(4, recoveredQueue.NewCardsCount);
+        Assert.Equal(11, recoveredQueue.CompletedToday);
+        Assert.Equal(
+            [QueueItemKind.Overdue, QueueItemKind.Overdue, QueueItemKind.Overdue, QueueItemKind.Overdue, QueueItemKind.New, QueueItemKind.New, QueueItemKind.New, QueueItemKind.New],
+            recoveredQueue.Items.Select(i => i.Kind));
+
+        // 4. Chấm 1 thẻ mới qua POST /api/v1/reviews -> phản hồi cập nhật tức thì remainingNew = 3, remainingReview = 4 (FR-004 AC-02)
+        var firstNewId = recoveredQueue.Items[4].KanjiId;
+        var newCardReviewResp = await host.Client.SendAsync(TestWebApiHost.WithBearer(
+            HttpMethod.Post,
+            "/api/v1/reviews",
+            token,
+            JsonContent.Create(new ReviewRequest(Guid.NewGuid(), firstNewId, ReviewQuality.ButtonGood, 820))));
+        Assert.Equal(HttpStatusCode.OK, newCardReviewResp.StatusCode);
+        var newCardResult = await newCardReviewResp.Content.ReadFromJsonAsync<ReviewResultDto>(TestWebApiHost.JsonOptions);
+        Assert.Equal(3, newCardResult!.RemainingNew);
+        Assert.Equal(4, newCardResult.RemainingReview);
+
+        using (var verifyScope = host.Services.CreateScope())
+        {
+            var db = verifyScope.ServiceProvider.GetRequiredService<ApplicationDbContext>();
+            var savedDailyQueue = await db.DailyQueues.AsNoTracking().SingleAsync(q => q.UserId == learner.Id && q.Date == new DateOnly(2026, 12, 13));
+            Assert.Equal(3, savedDailyQueue.NewCardsCount);
+            Assert.Equal(4, savedDailyQueue.ReviewCardsCount);
+            Assert.Equal(12, savedDailyQueue.CompletedCount);
+        }
+
+        // 5. Unit test trực tiếp trên QueueController cho nhánh 200 / 401 / 400
+        var fakeQueueSvc = new FakeDailyQueueService();
+        var queueController = new QueueController(fakeQueueSvc);
+        Assert.IsType<OkObjectResult>((await queueController.GetTodayQueue(CancellationToken.None)).Result);
+
+        fakeQueueSvc.NextResult = new(default, LearningError.Unauthorized, "unauth");
+        var unauthObj = Assert.IsType<ObjectResult>((await queueController.GetTodayQueue(CancellationToken.None)).Result);
+        Assert.Equal(StatusCodes.Status401Unauthorized, unauthObj.StatusCode);
+
+        fakeQueueSvc.NextResult = new(default, LearningError.InvalidInput, "bad");
+        var badObj = Assert.IsType<ObjectResult>((await queueController.GetTodayQueue(CancellationToken.None)).Result);
+        Assert.Equal(StatusCodes.Status400BadRequest, badObj.StatusCode);
+    }
 }

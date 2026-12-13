@@ -522,6 +522,43 @@ namespace Renmei.Infrastructure.Persistence.Migrations
                         });
                 });
 
+            modelBuilder.Entity("Renmei.Domain.Learning.DailyQueue", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uniqueidentifier")
+                        .HasDefaultValueSql("NEWID()");
+
+                    b.Property<int>("CompletedCount")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("int")
+                        .HasDefaultValue(0);
+
+                    b.Property<DateOnly>("Date")
+                        .HasColumnType("date");
+
+                    b.Property<int>("NewCardsCount")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("int")
+                        .HasDefaultValue(0);
+
+                    b.Property<int>("ReviewCardsCount")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("int")
+                        .HasDefaultValue(0);
+
+                    b.Property<Guid>("UserId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("UserId", "Date")
+                        .IsUnique()
+                        .HasDatabaseName("IX_DailyQueues_UserId_Date");
+
+                    b.ToTable("DailyQueues", (string)null);
+                });
+
             modelBuilder.Entity("Renmei.Domain.Learning.ReviewLog", b =>
                 {
                     b.Property<long>("Id")
@@ -992,6 +1029,15 @@ namespace Renmei.Infrastructure.Persistence.Migrations
                     b.HasOne("Renmei.Domain.Content.Kanji", null)
                         .WithMany()
                         .HasForeignKey("KanjiId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("Renmei.Domain.Learning.DailyQueue", b =>
+                {
+                    b.HasOne("Renmei.Domain.Users.User", null)
+                        .WithMany()
+                        .HasForeignKey("UserId")
                         .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired();
                 });

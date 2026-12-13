@@ -30,6 +30,20 @@ public sealed class DailyQueueService(
             return new(default, LearningError.InvalidInput, validation.Errors[0].ErrorMessage);
         }
 
+        var requestedIds = request.KanjiIds is { Count: > 0 }
+            ? request.KanjiIds.Distinct().ToList()
+            : null;
+
+        return await PopulateAndBuildQueueAsync(requestedIds, ct);
+    }
+
+    public Task<LearningResult<DailyQueueDto>> GetTodayQueueAsync(CancellationToken ct = default)
+        => PopulateAndBuildQueueAsync(requestedIds: null, ct);
+
+    private async Task<LearningResult<DailyQueueDto>> PopulateAndBuildQueueAsync(
+        IReadOnlyList<int>? requestedIds,
+        CancellationToken ct)
+    {
         if (currentUser.UserId is not { } userId || userId == Guid.Empty)
         {
             return new(default, LearningError.Unauthorized, "Authenticated user identity is required.");
@@ -45,9 +59,6 @@ public sealed class DailyQueueService(
         }
 
         var effectiveLevel = user.EffectiveJlptLevel;
-        var requestedIds = request.KanjiIds is { Count: > 0 }
-            ? request.KanjiIds.Distinct().ToList()
-            : null;
 
         if (requestedIds is not null)
         {
@@ -94,23 +105,17 @@ public sealed class DailyQueueService(
                         dayEndUtc,
                         token);
 
-                    var pendingNewCount = await db.UserKanjiProgress
-                        .AsNoTracking()
-                        .CountAsync(
-                            p => p.UserId == userId
-                                 && p.State == KanjiProgressState.Learning
-                                 && p.LastReviewedAt == null
-                                 && p.Repetitions == 0
-                                 && p.LapseCount == 0
-                                 && p.DueDate != null
-                                 && p.DueDate <= todayStudyDate,
-                            token);
+                    var (pendingNewCount, overdueCount, dueTodayReviewCount) = await GetCurrentDueBreakdownAsync(
+                        userId,
+                        todayStudyDate,
+                        token);
 
                     var introducedTodayCount = pendingNewCount + firstReviewedTodayCount;
-                    var remainingDailyNewQuota = Math.Max(0, user.DailyNewCardGoal - introducedTodayCount);
+                    var hasChanges = false;
 
                     if (requestedIds is not null)
                     {
+                        var remainingExplicitQuota = Math.Max(0, user.DailyNewCardGoal - introducedTodayCount);
                         var existingProgress = await db.UserKanjiProgress
                             .Where(p => p.UserId == userId && requestedIds.Contains(p.KanjiId))
                             .ToDictionaryAsync(p => p.KanjiId, token);
@@ -119,12 +124,12 @@ public sealed class DailyQueueService(
                             .Where(id => !existingProgress.TryGetValue(id, out var p) || p.State == KanjiProgressState.New)
                             .ToList();
 
-                        if (newlyUnlockingIds.Count > remainingDailyNewQuota)
+                        if (newlyUnlockingIds.Count > remainingExplicitQuota)
                         {
                             return new LearningResult<DailyQueueDto>(
                                 default,
                                 LearningError.DailyGoalExceeded,
-                                $"Requested {newlyUnlockingIds.Count} new Kanji cards, exceeding remaining daily quota of {remainingDailyNewQuota} (daily goal: {user.DailyNewCardGoal}).");
+                                $"Requested {newlyUnlockingIds.Count} new Kanji cards, exceeding remaining daily quota of {remainingExplicitQuota} (daily goal: {user.DailyNewCardGoal}).");
                         }
 
                         foreach (var id in newlyUnlockingIds)
@@ -143,7 +148,7 @@ public sealed class DailyQueueService(
 
                         if (newlyUnlockingIds.Count > 0)
                         {
-                            await db.SaveChangesAsync(token);
+                            hasChanges = true;
                             logger.LogInformation(
                                 "Unlocked {UnlockedCount} explicit new Kanji cards for user {UserId} at JLPT level N{JlptLevel}.",
                                 newlyUnlockingIds.Count,
@@ -151,53 +156,71 @@ public sealed class DailyQueueService(
                                 effectiveLevel);
                         }
                     }
-                    else if (remainingDailyNewQuota > 0)
+                    else
                     {
-                        var startedKanjiIds = await db.UserKanjiProgress
-                            .AsNoTracking()
-                            .Where(p => p.UserId == userId && p.State != KanjiProgressState.New)
-                            .Select(p => p.KanjiId)
-                            .ToListAsync(token);
+                        var adjustedNewGoal = DailyQueuePolicy.CalculateAdjustedNewCardGoal(
+                            user.DailyNewCardGoal,
+                            overdueCount,
+                            dueTodayReviewCount);
 
-                        var candidateIds = await db.Kanji
-                            .AsNoTracking()
-                            .Where(k => k.Status == KanjiStatus.Published
-                                        && k.JlptLevel >= effectiveLevel
-                                        && !startedKanjiIds.Contains(k.Id))
-                            .OrderBy(k => k.JlptLevel == effectiveLevel ? 0 : 1)
-                            .ThenByDescending(k => k.JlptLevel)
-                            .ThenBy(k => k.Id)
-                            .Take(remainingDailyNewQuota)
-                            .Select(k => k.Id)
-                            .ToListAsync(token);
+                        var remainingAutoQuota = Math.Max(0, adjustedNewGoal - introducedTodayCount);
 
-                        if (candidateIds.Count > 0)
+                        if (remainingAutoQuota > 0)
                         {
-                            var existingNewRows = await db.UserKanjiProgress
-                                .Where(p => p.UserId == userId && candidateIds.Contains(p.KanjiId))
-                                .ToDictionaryAsync(p => p.KanjiId, token);
+                            var startedKanjiIds = await db.UserKanjiProgress
+                                .AsNoTracking()
+                                .Where(p => p.UserId == userId && p.State != KanjiProgressState.New)
+                                .Select(p => p.KanjiId)
+                                .ToListAsync(token);
 
-                            foreach (var id in candidateIds)
+                            var candidateIds = await db.Kanji
+                                .AsNoTracking()
+                                .Where(k => k.Status == KanjiStatus.Published
+                                            && k.JlptLevel >= effectiveLevel
+                                            && !startedKanjiIds.Contains(k.Id))
+                                .OrderBy(k => k.JlptLevel == effectiveLevel ? 0 : 1)
+                                .ThenByDescending(k => k.JlptLevel)
+                                .ThenBy(k => k.Id)
+                                .Take(remainingAutoQuota)
+                                .Select(k => k.Id)
+                                .ToListAsync(token);
+
+                            if (candidateIds.Count > 0)
                             {
-                                if (existingNewRows.TryGetValue(id, out var existing))
-                                {
-                                    existing.StartLearning(todayStudyDate);
-                                }
-                                else
-                                {
-                                    var created = new UserKanjiProgress(userId, id);
-                                    created.StartLearning(todayStudyDate);
-                                    db.UserKanjiProgress.Add(created);
-                                }
-                            }
+                                var existingNewRows = await db.UserKanjiProgress
+                                    .Where(p => p.UserId == userId && candidateIds.Contains(p.KanjiId))
+                                    .ToDictionaryAsync(p => p.KanjiId, token);
 
-                            await db.SaveChangesAsync(token);
-                            logger.LogInformation(
-                                "Auto-unlocked {UnlockedCount} new Kanji cards for user {UserId} at JLPT level N{JlptLevel}.",
-                                candidateIds.Count,
-                                userId,
-                                effectiveLevel);
+                                foreach (var id in candidateIds)
+                                {
+                                    if (existingNewRows.TryGetValue(id, out var existing))
+                                    {
+                                        existing.StartLearning(todayStudyDate);
+                                    }
+                                    else
+                                    {
+                                        var created = new UserKanjiProgress(userId, id);
+                                        created.StartLearning(todayStudyDate);
+                                        db.UserKanjiProgress.Add(created);
+                                    }
+                                }
+
+                                hasChanges = true;
+                                logger.LogInformation(
+                                    "Auto-unlocked {UnlockedCount} new Kanji cards (adjustedGoal={AdjustedNewGoal}, overdue={OverdueCount}, dueToday={DueTodayCount}) for user {UserId} at JLPT level N{JlptLevel}.",
+                                    candidateIds.Count,
+                                    adjustedNewGoal,
+                                    overdueCount,
+                                    dueTodayReviewCount,
+                                    userId,
+                                    effectiveLevel);
+                            }
                         }
+                    }
+
+                    if (hasChanges)
+                    {
+                        await db.SaveChangesAsync(token);
                     }
 
                     var queue = await BuildDailyQueueCoreAsync(
@@ -206,6 +229,14 @@ public sealed class DailyQueueService(
                         effectiveLevel,
                         todayStudyDate,
                         completedToday,
+                        token);
+
+                    await UpsertDailyQueueRecordAsync(
+                        userId,
+                        todayStudyDate,
+                        queue.NewCardsCount,
+                        queue.ReviewCardsCount,
+                        queue.CompletedToday,
                         token);
 
                     return new LearningResult<DailyQueueDto>(queue);
@@ -218,36 +249,45 @@ public sealed class DailyQueueService(
         }
     }
 
-    public async Task<LearningResult<DailyQueueDto>> GetTodayQueueAsync(CancellationToken ct = default)
+    private async Task<(int PendingNewCount, int OverdueCount, int DueTodayReviewCount)> GetCurrentDueBreakdownAsync(
+        Guid userId,
+        DateOnly todayStudyDate,
+        CancellationToken ct)
     {
-        if (currentUser.UserId is not { } userId || userId == Guid.Empty)
-        {
-            return new(default, LearningError.Unauthorized, "Authenticated user identity is required.");
-        }
-
-        var user = await db.Users
+        var dueList = await db.UserKanjiProgress
             .AsNoTracking()
-            .FirstOrDefaultAsync(u => u.Id == userId, ct);
+            .Where(p => p.UserId == userId
+                        && p.State != KanjiProgressState.New
+                        && p.DueDate != null
+                        && p.DueDate <= todayStudyDate)
+            .Join(
+                db.Kanji.AsNoTracking().Where(k => k.Status == KanjiStatus.Published),
+                p => p.KanjiId,
+                k => k.Id,
+                (p, _) => p)
+            .ToListAsync(ct);
 
-        if (user is null || !user.CanSignIn)
+        var pendingNew = 0;
+        var overdue = 0;
+        var dueTodayReview = 0;
+
+        foreach (var progress in dueList)
         {
-            return new(default, LearningError.Unauthorized, "User account is inactive or not found.");
+            switch (ClassifyQueueItemKind(progress, todayStudyDate))
+            {
+                case QueueItemKind.New:
+                    pendingNew++;
+                    break;
+                case QueueItemKind.Overdue:
+                    overdue++;
+                    break;
+                default:
+                    dueTodayReview++;
+                    break;
+            }
         }
 
-        var nowUtc = _clock.GetUtcNow().UtcDateTime;
-        var todayStudyDate = StudyDateResolver.ResolveStudyDate(nowUtc, user.TimeZone);
-        var (dayStartUtc, dayEndUtc) = StudyDateResolver.GetUtcDayRange(todayStudyDate, user.TimeZone);
-        var (completedToday, _) = await GetTodayReviewStatsAsync(userId, dayStartUtc, dayEndUtc, ct);
-
-        var queue = await BuildDailyQueueCoreAsync(
-            userId,
-            user.DailyNewCardGoal,
-            user.EffectiveJlptLevel,
-            todayStudyDate,
-            completedToday,
-            ct);
-
-        return new(queue);
+        return (pendingNew, overdue, dueTodayReview);
     }
 
     private async Task<(int CompletedToday, int FirstReviewedTodayCount)> GetTodayReviewStatsAsync(
@@ -278,6 +318,33 @@ public sealed class DailyQueueService(
             .CountAsync(ct);
 
         return (todayReviewedKanjiIds.Count, todayReviewedKanjiIds.Count - previouslyReviewedCount);
+    }
+
+    private async Task UpsertDailyQueueRecordAsync(
+        Guid userId,
+        DateOnly date,
+        int newCardsCount,
+        int reviewCardsCount,
+        int completedCount,
+        CancellationToken ct)
+    {
+        var record = await db.DailyQueues
+            .FirstOrDefaultAsync(q => q.UserId == userId && q.Date == date, ct);
+
+        if (record is null)
+        {
+            db.DailyQueues.Add(new DailyQueue(userId, date, newCardsCount, reviewCardsCount, completedCount));
+            await db.SaveChangesAsync(ct);
+            return;
+        }
+
+        if (record.NewCardsCount != newCardsCount
+            || record.ReviewCardsCount != reviewCardsCount
+            || record.CompletedCount != completedCount)
+        {
+            record.SyncCounts(newCardsCount, reviewCardsCount, completedCount);
+            await db.SaveChangesAsync(ct);
+        }
     }
 
     private async Task<DailyQueueDto> BuildDailyQueueCoreAsync(
@@ -381,7 +448,7 @@ public sealed class DailyQueueService(
             Items: orderedItems);
     }
 
-    private static QueueItemKind ClassifyQueueItemKind(UserKanjiProgress progress, DateOnly todayStudyDate)
+    internal static QueueItemKind ClassifyQueueItemKind(UserKanjiProgress progress, DateOnly todayStudyDate)
     {
         if (progress.State == KanjiProgressState.Learning
             && progress.LastReviewedAt is null

@@ -104,6 +104,27 @@ public sealed class EndpointSecurityTests
     }
 
     [Fact]
+    [Trait("Requirement", "FR-004")]
+    [Trait("Requirement", "NFR-002")]
+    public void QueueController_requires_authentication_without_AllowAnonymous()
+    {
+        var authorize = typeof(QueueController)
+            .GetCustomAttributes(typeof(AuthorizeAttribute), inherit: true)
+            .Cast<AuthorizeAttribute>()
+            .SingleOrDefault();
+
+        Assert.NotNull(authorize);
+        Assert.Null(authorize.Policy);
+        Assert.False(typeof(QueueController).IsDefined(typeof(AllowAnonymousAttribute), inherit: true));
+
+        var actions = typeof(QueueController)
+            .GetMethods(BindingFlags.Instance | BindingFlags.Public | BindingFlags.DeclaredOnly);
+        Assert.NotEmpty(actions);
+        Assert.All(actions, action =>
+            Assert.False(action.IsDefined(typeof(AllowAnonymousAttribute), inherit: true)));
+    }
+
+    [Fact]
     [Trait("Requirement", "NFR-002")]
     public void AdminKanjiController_requires_EditorOrAdmin_policy_and_has_no_dev_only_filter()
     {

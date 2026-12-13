@@ -305,4 +305,64 @@ public sealed class LearningDomainTests
         var (maxStart, maxEnd) = StudyDateResolver.GetUtcDayRange(DateOnly.MaxValue, "UTC");
         Assert.True(maxEnd > maxStart);
     }
+
+    [Fact]
+    [Trait("Requirement", "FR-004")]
+    public void DailyQueue_entity_enforces_non_empty_user_non_negative_counts_and_syncs_counters()
+    {
+        var userId = Guid.NewGuid();
+        var day = new DateOnly(2026, 12, 13);
+
+        Assert.Throws<ArgumentException>(() => new DailyQueue(Guid.Empty, day));
+        Assert.Throws<ArgumentOutOfRangeException>(() => new DailyQueue(userId, day, newCardsCount: -1));
+        Assert.Throws<ArgumentOutOfRangeException>(() => new DailyQueue(userId, day, reviewCardsCount: -1));
+        Assert.Throws<ArgumentOutOfRangeException>(() => new DailyQueue(userId, day, completedCount: -1));
+
+        var queue = new DailyQueue(userId, day, newCardsCount: 5, reviewCardsCount: 8, completedCount: 2);
+        Assert.NotEqual(Guid.Empty, queue.Id);
+        Assert.Equal(userId, queue.UserId);
+        Assert.Equal(day, queue.Date);
+        Assert.Equal(13, queue.TotalRemainingCount);
+
+        queue.SyncCounts(newCardsCount: 3, reviewCardsCount: 6, completedCount: 6);
+        Assert.Equal(3, queue.NewCardsCount);
+        Assert.Equal(6, queue.ReviewCardsCount);
+        Assert.Equal(6, queue.CompletedCount);
+        Assert.Equal(9, queue.TotalRemainingCount);
+
+        Assert.Throws<ArgumentOutOfRangeException>(() => queue.SyncCounts(-1, 0, 0));
+    }
+
+    [Theory]
+    [Trait("Requirement", "FR-004")]
+    [InlineData(10, 0, 0, 10)]   // Không tồn đọng -> đủ 100% mục tiêu (10 thẻ mới)
+    [InlineData(10, 10, 15, 10)] // Chạm biên mềm overdue = 10, tổng ôn = 25 <= 30 -> vẫn đủ 10 thẻ mới
+    [InlineData(2, 1, 1, 2)]     // Mục tiêu nhỏ (2), 1 thẻ quá hạn (< sàn mềm 5) -> vẫn đủ 2 thẻ mới
+    [InlineData(10, 15, 0, 8)]   // Tồn đọng vừa (15/30): giảm tuyến tính còn round(10 * 15/20) = 8 thẻ mới
+    [InlineData(10, 20, 4, 5)]   // Tồn đọng 20 thẻ quá hạn (giữa [10..30]) -> giảm một nửa còn 5 thẻ mới
+    [InlineData(10, 25, 0, 3)]   // Tồn đọng cao (25/30) -> giảm mạnh còn 3 thẻ mới
+    [InlineData(10, 30, 0, 0)]   // Chạm trần tồn đọng (30) -> tạm dừng nạp tự động thẻ mới (0)
+    [InlineData(10, 45, 12, 0)]  // Vượt xa trần tồn đọng -> 0 thẻ mới
+    [InlineData(10, 0, 40, 5)]   // Không trễ hạn nhưng dồn 40 thẻ đúng hạn hôm nay (giữa [30..50]) -> còn 5 thẻ mới
+    [InlineData(10, 0, 50, 0)]   // Dồn 50 thẻ đúng hạn hôm nay -> tạm dừng thẻ mới (0)
+    public void DailyQueuePolicy_CalculateAdjustedNewCardGoal_tapers_and_pauses_new_cards_under_review_backlog(
+        int dailyGoal,
+        int overdueCount,
+        int dueTodayCount,
+        int expectedAdjustedGoal)
+    {
+        Assert.Equal(
+            expectedAdjustedGoal,
+            DailyQueuePolicy.CalculateAdjustedNewCardGoal(dailyGoal, overdueCount, dueTodayCount));
+    }
+
+    [Fact]
+    [Trait("Requirement", "FR-004")]
+    public void DailyQueuePolicy_rejects_non_positive_goal_or_negative_backlog_counts()
+    {
+        Assert.Throws<ArgumentOutOfRangeException>(() => DailyQueuePolicy.CalculateAdjustedNewCardGoal(0, 0, 0));
+        Assert.Throws<ArgumentOutOfRangeException>(() => DailyQueuePolicy.CalculateAdjustedNewCardGoal(-5, 0, 0));
+        Assert.Throws<ArgumentOutOfRangeException>(() => DailyQueuePolicy.CalculateAdjustedNewCardGoal(10, -1, 0));
+        Assert.Throws<ArgumentOutOfRangeException>(() => DailyQueuePolicy.CalculateAdjustedNewCardGoal(10, 0, -1));
+    }
 }

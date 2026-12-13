@@ -16,6 +16,7 @@ public sealed class AuthorizationIntegrationTests
     [Trait("Requirement", "NFR-002")]
     [InlineData("/api/v1/kanji")]
     [InlineData("/api/v1/me")]
+    [InlineData("/api/v1/queue/today")]
     [InlineData("/api/v1/admin/kanji")]
     [InlineData("/api/v1/admin/users")]
     public async Task Protected_endpoints_return_401_when_unauthenticated(string path)

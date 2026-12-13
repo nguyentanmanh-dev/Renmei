@@ -5,7 +5,7 @@
 ## Ma trận truy vết yêu cầu chức năng
 
 | Mã FR		 | Tên Yêu cầu Chức năng									| Độ ưu tiên | Mô-đun / SDD													 | Bảng Dữ liệu Database																				    | Test Case ID								| Trạng thái	 |
-|---|---|---|---|---|---|
+|---|---|---|---|---|---|---|
 | **FR-001** | Đăng ký và đăng nhập tài khoản | P0 | `AuthController`, `AuthService`, `ITokenService` | `Users`, `UserRoles`, `RefreshTokens` | `TC-FR001-AC01`, `TC-FR001-AC02` | In Implementation |
 | **FR-002** | Kiểm tra trình độ đầu vào và chọn trình độ | P1 | `PlacementController`, `PlacementService` | `PlacementQuestions`, `PlacementOptions`, `PlacementAttempts`, `PlacementAttemptAnswers` | `TC-FR002-AC01`..`AC03` | Design Frozen (R1) |
 | **FR-003** | Ôn tập Kanji theo thuật toán SM-2 và đánh giá năng lực | P0 | `ReviewController`, `Sm2EngineService`, `ReviewQuality` | `UserKanjiProgress`, `ReviewLogs` | `TC-FR003-AC01`..`AC05` | In Implementation |
