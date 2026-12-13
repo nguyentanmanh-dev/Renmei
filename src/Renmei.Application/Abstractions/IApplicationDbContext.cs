@@ -22,6 +22,7 @@ public interface IApplicationDbContext
     DbSet<KanjiRevision> KanjiRevisions { get; }
     DbSet<AuditLog> AuditLogs { get; }
 
+    DbSet<DailyQueue> DailyQueues { get; }
     DbSet<UserKanjiProgress> UserKanjiProgress { get; }
     DbSet<ReviewLog> ReviewLogs { get; }
     DbSet<UserStreak> UserStreaks { get; }

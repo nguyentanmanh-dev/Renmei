@@ -68,6 +68,17 @@ public sealed class LearningPersistenceTests
         Assert.Contains("CK_ReviewLogs_TimeTakenMs", reviewChecks);
 
         Assert.All(reviewLogEntity.GetForeignKeys(), fk => Assert.Equal(DeleteBehavior.Restrict, fk.DeleteBehavior));
+
+        var dailyQueueEntity = designModel.FindEntityType(typeof(DailyQueue));
+        Assert.NotNull(dailyQueueEntity);
+        Assert.Equal("DailyQueues", dailyQueueEntity.GetTableName());
+        Assert.Equal(["Id"], dailyQueueEntity.FindPrimaryKey()!.Properties.Select(p => p.Name));
+        Assert.Equal("date", dailyQueueEntity.FindProperty(nameof(DailyQueue.Date))!.GetColumnType());
+        var userDateIndex = Assert.Single(
+            dailyQueueEntity.GetIndexes(),
+            ix => ix.Properties.Select(p => p.Name).SequenceEqual([nameof(DailyQueue.UserId), nameof(DailyQueue.Date)]));
+        Assert.True(userDateIndex.IsUnique);
+        Assert.Equal("IX_DailyQueues_UserId_Date", userDateIndex.GetDatabaseName());
     }
 
     [Fact]

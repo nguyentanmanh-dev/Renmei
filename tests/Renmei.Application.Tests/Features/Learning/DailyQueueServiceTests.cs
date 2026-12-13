@@ -314,6 +314,132 @@ public sealed class DailyQueueServiceTests
             Assert.Equal(2, updatedQueue.Value.CompletedToday);
             Assert.Equal([QueueItemKind.Overdue, QueueItemKind.Overdue, QueueItemKind.Review], updatedQueue.Value.Items.Select(i => i.Kind));
             Assert.Equal([kOverdueId, kNew2Id, kDueTodayId], updatedQueue.Value.Items.Select(i => i.KanjiId));
+
+            var persistedQueue = await ctx.DailyQueues.AsNoTracking().SingleAsync(q => q.UserId == userId && q.Date == today);
+            Assert.Equal(0, persistedQueue.NewCardsCount);
+            Assert.Equal(3, persistedQueue.ReviewCardsCount);
+            Assert.Equal(2, persistedQueue.CompletedCount);
+        }
+    }
+
+    /// <summary>
+    /// Kiểm chứng cơ chế điều chỉnh khi tồn đọng (backlog throttling &amp; recovery):
+    /// - Khi tồn đọng trung bình (20 thẻ quá hạn với mục tiêu 10 thẻ mới): tự động giảm một nửa xuống còn 5 thẻ mới.
+    /// - Khi tồn đọng nặng (30 thẻ quá hạn với mục tiêu 10 thẻ mới): tạm dừng cấp thẻ mới (0 thẻ mới);
+    ///   sau khi học viên ôn giải quyết bớt 22 thẻ tồn đọng (còn 8 &lt;= ngưỡng 10), gọi lại GetTodayQueueAsync
+    ///   tự động mở khóa bù đủ 10 thẻ mới và cập nhật đồng bộ bảng DailyQueues + RemainingNew trên ReviewResult.
+    /// </summary>
+    [Fact]
+    [Trait("Requirement", "FR-004")]
+    public async Task GetTodayQueueAsync_throttles_new_cards_under_moderate_and_heavy_backlog_and_recovers_once_backlog_is_cleared()
+    {
+        var today = new DateOnly(2026, 12, 13);
+        var clock = new MutableTimeProvider(new DateTimeOffset(2026, 12, 13, 8, 0, 0, TimeSpan.Zero));
+
+        // 1. Kịch bản tồn đọng trung bình: DailyNewCardGoal = 10, tồn đọng 20 thẻ quá hạn -> chỉ tự động nạp 5 thẻ mới (50%)
+        var moderateDb = new TestDb();
+        Guid moderateUserId;
+        await using (var seed = moderateDb.NewContext())
+        {
+            var user = new User("moderate@renmei.vn", "hash", null, "UTC", clock.CurrentUtcNow.UtcDateTime, dailyNewCardGoal: 10);
+            user.AddRole(RoleIds.User);
+            seed.Users.Add(user);
+
+            var allKanji = Enumerable.Range(1, 35)
+                .Select(i => KanjiBuilder.Create(char.ConvertFromUtf32(0x4E00 + i), level: 5, status: KanjiStatus.Published, hanViet: $"chữ {i}"))
+                .ToList();
+            seed.Kanji.AddRange(allKanji);
+            await seed.SaveChangesAsync();
+
+            foreach (var k in allKanji.Take(20))
+            {
+                var p = new UserKanjiProgress(user.Id, k.Id);
+                var log = p.RecordReview(Guid.NewGuid(), ReviewQuality.ButtonGood, 800, today.AddDays(-5), clock.CurrentUtcNow.UtcDateTime.AddDays(-5));
+                seed.UserKanjiProgress.Add(p);
+                seed.ReviewLogs.Add(log);
+            }
+
+            await seed.SaveChangesAsync();
+            moderateUserId = user.Id;
+        }
+
+        await using (var ctx = moderateDb.NewContext())
+        {
+            var sut = new DailyQueueService(ctx, new ConfigurableCurrentUser(moderateUserId), new CapturingLogger<DailyQueueService>(), clock);
+            var moderateQueue = await sut.GetTodayQueueAsync(CancellationToken.None);
+
+            Assert.True(moderateQueue.IsSuccess);
+            Assert.Equal(20, moderateQueue.Value!.ReviewCardsCount);
+            Assert.Equal(5, moderateQueue.Value.NewCardsCount);
+            Assert.Equal(10, moderateQueue.Value.DailyGoal);
+        }
+
+        // 2. Kịch bản tồn đọng nặng (30 thẻ quá hạn) -> tạm dừng 0 thẻ mới, sau đó dọn 22 thẻ tồn đọng -> phục hồi đủ 10 thẻ mới
+        var heavyDb = new TestDb();
+        Guid heavyUserId;
+        var overdueKanjiIds = new List<int>();
+        await using (var seed = heavyDb.NewContext())
+        {
+            var user = new User("heavy@renmei.vn", "hash", null, "UTC", clock.CurrentUtcNow.UtcDateTime, dailyNewCardGoal: 10);
+            user.AddRole(RoleIds.User);
+            seed.Users.Add(user);
+
+            var allKanji = Enumerable.Range(1, 45)
+                .Select(i => KanjiBuilder.Create(char.ConvertFromUtf32(0x4F00 + i), level: 5, status: KanjiStatus.Published, hanViet: $"hán {i}"))
+                .ToList();
+            seed.Kanji.AddRange(allKanji);
+            await seed.SaveChangesAsync();
+
+            foreach (var k in allKanji.Take(30))
+            {
+                var p = new UserKanjiProgress(user.Id, k.Id);
+                var log = p.RecordReview(Guid.NewGuid(), ReviewQuality.ButtonGood, 800, today.AddDays(-4), clock.CurrentUtcNow.UtcDateTime.AddDays(-4));
+                seed.UserKanjiProgress.Add(p);
+                seed.ReviewLogs.Add(log);
+                overdueKanjiIds.Add(k.Id);
+            }
+
+            await seed.SaveChangesAsync();
+            heavyUserId = user.Id;
+        }
+
+        var currentUser = new ConfigurableCurrentUser(heavyUserId);
+        await using (var ctx = heavyDb.NewContext())
+        {
+            var queueSvc = new DailyQueueService(ctx, currentUser, new CapturingLogger<DailyQueueService>(), clock);
+            var sm2Svc = new Sm2EngineService(ctx, currentUser, new CapturingLogger<Sm2EngineService>(), clock);
+
+            // Lúc đầu có 30 thẻ quá hạn -> NewCardsCount bị kìm về đúng 0
+            var throttled = await queueSvc.GetTodayQueueAsync(CancellationToken.None);
+            Assert.True(throttled.IsSuccess);
+            Assert.Equal(30, throttled.Value!.ReviewCardsCount);
+            Assert.Equal(0, throttled.Value.NewCardsCount);
+
+            // Học viên ôn nhớ 22 thẻ quá hạn -> tồn đọng giảm còn 8 (<= ngưỡng mềm 10)
+            foreach (var kanjiId in overdueKanjiIds.Take(22))
+            {
+                var rev = await sm2Svc.SubmitReviewAsync(new ReviewRequest(Guid.NewGuid(), kanjiId, ReviewQuality.ButtonGood, 750), CancellationToken.None);
+                Assert.True(rev.IsSuccess);
+            }
+
+            // Gọi lại GetTodayQueueAsync trong ngày -> tự động mở khóa bù đủ 10 thẻ mới!
+            var recovered = await queueSvc.GetTodayQueueAsync(CancellationToken.None);
+            Assert.True(recovered.IsSuccess);
+            Assert.Equal(8, recovered.Value!.ReviewCardsCount);
+            Assert.Equal(10, recovered.Value.NewCardsCount);
+            Assert.Equal(22, recovered.Value.CompletedToday);
+
+            // Chấm 1 thẻ mới vừa mở -> ReviewResult trả ngay RemainingNew = 9, RemainingReview = 8 và đồng bộ DailyQueues
+            var firstNewId = recovered.Value.Items.First(i => i.Kind == QueueItemKind.New).KanjiId;
+            var newRev = await sm2Svc.SubmitReviewAsync(new ReviewRequest(Guid.NewGuid(), firstNewId, ReviewQuality.ButtonGood, 800), CancellationToken.None);
+            Assert.True(newRev.IsSuccess);
+            Assert.Equal(9, newRev.Value!.RemainingNew);
+            Assert.Equal(8, newRev.Value.RemainingReview);
+
+            var dbRecord = await ctx.DailyQueues.AsNoTracking().SingleAsync(q => q.UserId == heavyUserId && q.Date == today);
+            Assert.Equal(9, dbRecord.NewCardsCount);
+            Assert.Equal(8, dbRecord.ReviewCardsCount);
+            Assert.Equal(23, dbRecord.CompletedCount);
         }
     }
 }

@@ -216,14 +216,42 @@ public sealed class Sm2EngineService(
                         await db.SaveChangesAsync(token);
                     }
 
-                    var remainingReview = await db.UserKanjiProgress
+                    var dueCards = await db.UserKanjiProgress
                         .AsNoTracking()
-                        .CountAsync(
+                        .Where(
                             p => p.UserId == userId
                                  && p.State != KanjiProgressState.New
                                  && p.DueDate != null
-                                 && p.DueDate <= todayStudyDate,
-                            token);
+                                 && p.DueDate <= todayStudyDate)
+                        .Join(
+                            db.Kanji.AsNoTracking().Where(k => k.Status == KanjiStatus.Published),
+                            p => p.KanjiId,
+                            k => k.Id,
+                            (p, _) => p)
+                        .ToListAsync(token);
+
+                    var remainingNew = dueCards.Count(p => DailyQueueService.ClassifyQueueItemKind(p, todayStudyDate) == QueueItemKind.New);
+                    var remainingReview = dueCards.Count - remainingNew;
+
+                    if (newReviewCount > 0)
+                    {
+                        var existingDailyQueue = await db.DailyQueues
+                            .FirstOrDefaultAsync(q => q.UserId == userId && q.Date == todayStudyDate, token);
+
+                        if (existingDailyQueue is not null)
+                        {
+                            var (dayStartUtc, dayEndUtc) = StudyDateResolver.GetUtcDayRange(todayStudyDate, user.TimeZone);
+                            var completedToday = await db.ReviewLogs
+                                .AsNoTracking()
+                                .Where(r => r.UserId == userId && r.ReviewedAt >= dayStartUtc && r.ReviewedAt < dayEndUtc)
+                                .Select(r => r.KanjiId)
+                                .Distinct()
+                                .CountAsync(token);
+
+                            existingDailyQueue.SyncCounts(remainingNew, remainingReview, completedToday);
+                            await db.SaveChangesAsync(token);
+                        }
+                    }
 
                     return (IReadOnlyList<ReviewResultDto>)provisional
                         .Select(r => new ReviewResultDto(
@@ -234,7 +262,7 @@ public sealed class Sm2EngineService(
                             NextReviewDate: r.NextReviewDate,
                             Duplicate: r.Duplicate,
                             Streak: null,
-                            RemainingNew: 0,
+                            RemainingNew: remainingNew,
                             RemainingReview: remainingReview))
                         .ToList();
                 }, ct);

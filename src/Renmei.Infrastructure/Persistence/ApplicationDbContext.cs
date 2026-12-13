@@ -24,6 +24,7 @@ public sealed class ApplicationDbContext(DbContextOptions<ApplicationDbContext> 
     public DbSet<KanjiRevision> KanjiRevisions => Set<KanjiRevision>();
     public DbSet<AuditLog> AuditLogs => Set<AuditLog>();
 
+    public DbSet<DailyQueue> DailyQueues => Set<DailyQueue>();
     public DbSet<UserKanjiProgress> UserKanjiProgress => Set<UserKanjiProgress>();
     public DbSet<ReviewLog> ReviewLogs => Set<ReviewLog>();
     public DbSet<UserStreak> UserStreaks => Set<UserStreak>();
