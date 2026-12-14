@@ -2,6 +2,7 @@ using Microsoft.EntityFrameworkCore;
 using Renmei.Domain.Auditing;
 using Renmei.Domain.Content;
 using Renmei.Domain.Learning;
+using Renmei.Domain.Placement;
 using Renmei.Domain.Users;
 
 namespace Renmei.Application.Abstractions;
@@ -26,6 +27,11 @@ public interface IApplicationDbContext
     DbSet<UserKanjiProgress> UserKanjiProgress { get; }
     DbSet<ReviewLog> ReviewLogs { get; }
     DbSet<UserStreak> UserStreaks { get; }
+
+    DbSet<PlacementQuestion> PlacementQuestions { get; }
+    DbSet<PlacementOption> PlacementOptions { get; }
+    DbSet<PlacementAttempt> PlacementAttempts { get; }
+    DbSet<PlacementAttemptAnswer> PlacementAttemptAnswers { get; }
 
     Task<int> SaveChangesAsync(CancellationToken cancellationToken = default);
 

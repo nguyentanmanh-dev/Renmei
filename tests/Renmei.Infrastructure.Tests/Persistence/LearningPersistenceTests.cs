@@ -2,6 +2,7 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Infrastructure;
 using Microsoft.EntityFrameworkCore.Metadata;
 using Renmei.Domain.Learning;
+using Renmei.Domain.Placement;
 using Renmei.Infrastructure.Persistence;
 
 namespace Renmei.Infrastructure.Tests.Persistence;
@@ -79,6 +80,35 @@ public sealed class LearningPersistenceTests
             ix => ix.Properties.Select(p => p.Name).SequenceEqual([nameof(DailyQueue.UserId), nameof(DailyQueue.Date)]));
         Assert.True(userDateIndex.IsUnique);
         Assert.Equal("IX_DailyQueues_UserId_Date", userDateIndex.GetDatabaseName());
+
+        var placementQuestionEntity = designModel.FindEntityType(typeof(PlacementQuestion));
+        Assert.NotNull(placementQuestionEntity);
+        Assert.Equal("PlacementQuestions", placementQuestionEntity.GetTableName());
+        Assert.Contains(
+            "CK_PlacementQuestions_JlptLevel",
+            placementQuestionEntity.GetCheckConstraints().Select(c => c.Name));
+        Assert.Equal(25, placementQuestionEntity.GetSeedData().Count());
+
+        var placementOptionEntity = designModel.FindEntityType(typeof(PlacementOption));
+        Assert.NotNull(placementOptionEntity);
+        Assert.Equal("PlacementOptions", placementOptionEntity.GetTableName());
+        Assert.Equal(100, placementOptionEntity.GetSeedData().Count());
+
+        var placementAttemptEntity = designModel.FindEntityType(typeof(PlacementAttempt));
+        Assert.NotNull(placementAttemptEntity);
+        Assert.Equal("PlacementAttempts", placementAttemptEntity.GetTableName());
+        var attemptChecks = placementAttemptEntity.GetCheckConstraints().Select(c => c.Name).ToHashSet(StringComparer.Ordinal);
+        Assert.Contains("CK_PlacementAttempts_Status", attemptChecks);
+        Assert.Contains("CK_PlacementAttempts_SuggestedLevel", attemptChecks);
+
+        var placementAnswerEntity = designModel.FindEntityType(typeof(PlacementAttemptAnswer));
+        Assert.NotNull(placementAnswerEntity);
+        Assert.Equal("PlacementAttemptAnswers", placementAnswerEntity.GetTableName());
+        var attemptQuestionIx = Assert.Single(
+            placementAnswerEntity.GetIndexes(),
+            ix => ix.Properties.Select(p => p.Name).SequenceEqual([nameof(PlacementAttemptAnswer.AttemptId), nameof(PlacementAttemptAnswer.QuestionId)]));
+        Assert.True(attemptQuestionIx.IsUnique);
+        Assert.Equal("IX_PlacementAttemptAnswers_AttemptId_QuestionId", attemptQuestionIx.GetDatabaseName());
     }
 
     [Fact]

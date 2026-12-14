@@ -3,6 +3,7 @@ using Renmei.Application.Abstractions;
 using Renmei.Domain.Auditing;
 using Renmei.Domain.Content;
 using Renmei.Domain.Learning;
+using Renmei.Domain.Placement;
 using Renmei.Domain.Users;
 
 namespace Renmei.Infrastructure.Persistence;
@@ -28,6 +29,11 @@ public sealed class ApplicationDbContext(DbContextOptions<ApplicationDbContext> 
     public DbSet<UserKanjiProgress> UserKanjiProgress => Set<UserKanjiProgress>();
     public DbSet<ReviewLog> ReviewLogs => Set<ReviewLog>();
     public DbSet<UserStreak> UserStreaks => Set<UserStreak>();
+
+    public DbSet<PlacementQuestion> PlacementQuestions => Set<PlacementQuestion>();
+    public DbSet<PlacementOption> PlacementOptions => Set<PlacementOption>();
+    public DbSet<PlacementAttempt> PlacementAttempts => Set<PlacementAttempt>();
+    public DbSet<PlacementAttemptAnswer> PlacementAttemptAnswers => Set<PlacementAttemptAnswer>();
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {

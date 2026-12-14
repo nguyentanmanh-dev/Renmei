@@ -40,7 +40,7 @@ public sealed class TokenService(
             createdByIp: NormalizeIp(currentUser?.IpAddress));
         await store.AddAsync(entity, ct);
 
-        var profile = new UserProfileDto(user.Id, user.Email, user.DisplayName, roleNames);
+        var profile = UserProfileDto.FromUser(user, roleNames);
         return new AuthResponseDto(access.Token, rawRefresh, access.ExpiresInSeconds, profile);
     }
 

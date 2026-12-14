@@ -5,6 +5,7 @@ using Renmei.Application.Features.Auth;
 using Renmei.Application.Features.Kanji;
 using Renmei.Application.Features.KanjiAdmin;
 using Renmei.Application.Features.Learning;
+using Renmei.Application.Features.Placement;
 using Renmei.Application.Features.UserAdmin;
 
 namespace Renmei.Application;
@@ -23,6 +24,7 @@ public static class DependencyInjection
         services.AddScoped<IAdminUserService, AdminUserService>();
         services.AddScoped<IAuditLogQueryService, AuditLogQueryService>();
         services.AddScoped<IDailyQueueService, DailyQueueService>();
+        services.AddScoped<IPlacementService, PlacementService>();
         services.AddScoped<ISm2EngineService, Sm2EngineService>();
         services.AddScoped<ITokenService, TokenService>();
         return services;

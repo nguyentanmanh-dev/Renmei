@@ -1,4 +1,6 @@
 using System.ComponentModel.DataAnnotations;
+using System.Globalization;
+using Renmei.Domain.Users;
 
 namespace Renmei.Application.Features.Auth;
 
@@ -34,7 +36,30 @@ public sealed record UserProfileDto(
     Guid Id,
     string Email,
     string? DisplayName,
-    IReadOnlyList<string> Roles);
+    IReadOnlyList<string> Roles,
+    int? CurrentLevel = null,
+    int DailyNewCardGoal = 10,
+    string TimeZone = "UTC",
+    string? PreferredStudyTime = null,
+    bool EmailConfirmed = false)
+{
+    public static UserProfileDto FromUser(User user, IReadOnlyList<string> roles)
+    {
+        ArgumentNullException.ThrowIfNull(user);
+        ArgumentNullException.ThrowIfNull(roles);
+
+        return new UserProfileDto(
+            Id: user.Id,
+            Email: user.Email,
+            DisplayName: user.DisplayName,
+            Roles: roles,
+            CurrentLevel: user.CurrentLevel,
+            DailyNewCardGoal: user.DailyNewCardGoal,
+            TimeZone: user.TimeZone,
+            PreferredStudyTime: user.PreferredStudyTime?.ToString("HH:mm", CultureInfo.InvariantCulture),
+            EmailConfirmed: user.EmailConfirmed);
+    }
+}
 
 public sealed record AuthResponseDto(
     string AccessToken,
