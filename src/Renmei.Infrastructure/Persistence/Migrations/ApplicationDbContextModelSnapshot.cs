@@ -5,6 +5,7 @@ using Microsoft.EntityFrameworkCore.Infrastructure;
 using Microsoft.EntityFrameworkCore.Metadata;
 using Microsoft.EntityFrameworkCore.Storage.ValueConversion;
 using Renmei.Infrastructure.Persistence;
+using Renmei.Infrastructure.Persistence.Configurations;
 
 #nullable disable
 
@@ -690,6 +691,166 @@ namespace Renmei.Infrastructure.Persistence.Migrations
                         });
                 });
 
+            modelBuilder.Entity("Renmei.Domain.Placement.PlacementAttempt", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uniqueidentifier")
+                        .HasDefaultValueSql("NEWID()");
+
+                    b.Property<DateTime?>("CompletedAt")
+                        .HasColumnType("datetime2");
+
+                    b.Property<int>("CorrectCount")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("int")
+                        .HasDefaultValue(0);
+
+                    b.Property<double?>("ScorePercentage")
+                        .HasColumnType("float");
+
+                    b.Property<DateTime>("StartedAt")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("datetime2")
+                        .HasDefaultValueSql("SYSUTCDATETIME()");
+
+                    b.Property<string>("Status")
+                        .IsRequired()
+                        .ValueGeneratedOnAdd()
+                        .HasMaxLength(20)
+                        .HasColumnType("nvarchar(20)")
+                        .HasDefaultValue("InProgress");
+
+                    b.Property<int?>("SuggestedLevel")
+                        .HasColumnType("int");
+
+                    b.Property<int>("TotalQuestions")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("int")
+                        .HasDefaultValue(0);
+
+                    b.Property<Guid>("UserId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("UserId", "Status")
+                        .HasDatabaseName("IX_PlacementAttempts_UserId_Status");
+
+                    b.ToTable("PlacementAttempts", null, t =>
+                        {
+                            t.HasCheckConstraint("CK_PlacementAttempts_Status", "[Status] IN ('InProgress', 'Completed', 'Abandoned')");
+
+                            t.HasCheckConstraint("CK_PlacementAttempts_SuggestedLevel", "[SuggestedLevel] IS NULL OR [SuggestedLevel] BETWEEN 1 AND 5");
+                        });
+                });
+
+            modelBuilder.Entity("Renmei.Domain.Placement.PlacementAttemptAnswer", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uniqueidentifier")
+                        .HasDefaultValueSql("NEWID()");
+
+                    b.Property<DateTime>("AnsweredAt")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("datetime2")
+                        .HasDefaultValueSql("SYSUTCDATETIME()");
+
+                    b.Property<Guid>("AttemptId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<bool>("IsCorrect")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bit")
+                        .HasDefaultValue(false);
+
+                    b.Property<int>("QuestionId")
+                        .HasColumnType("int");
+
+                    b.Property<int?>("SelectedOptionId")
+                        .HasColumnType("int");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("QuestionId");
+
+                    b.HasIndex("SelectedOptionId");
+
+                    b.HasIndex("AttemptId", "QuestionId")
+                        .IsUnique()
+                        .HasDatabaseName("IX_PlacementAttemptAnswers_AttemptId_QuestionId");
+
+                    b.ToTable("PlacementAttemptAnswers", (string)null);
+                });
+
+            modelBuilder.Entity("Renmei.Domain.Placement.PlacementOption", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("int");
+
+                    SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<int>("Id"));
+
+                    b.Property<bool>("IsCorrect")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bit")
+                        .HasDefaultValue(false);
+
+                    b.Property<string>("OptionText")
+                        .IsRequired()
+                        .HasColumnType("nvarchar(max)");
+
+                    b.Property<int>("QuestionId")
+                        .HasColumnType("int");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("QuestionId");
+
+                    b.ToTable("PlacementOptions", (string)null);
+
+                    b.HasData(PlacementSeedData.GetOptionSeedRows());
+                });
+
+            modelBuilder.Entity("Renmei.Domain.Placement.PlacementQuestion", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("int");
+
+                    SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<int>("Id"));
+
+                    b.Property<string>("Content")
+                        .IsRequired()
+                        .HasColumnType("nvarchar(max)");
+
+                    b.Property<bool>("IsActive")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bit")
+                        .HasDefaultValue(true);
+
+                    b.Property<int>("JlptLevel")
+                        .HasColumnType("int");
+
+                    b.Property<int?>("KanjiId")
+                        .HasColumnType("int");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("KanjiId");
+
+                    b.HasIndex("IsActive", "JlptLevel")
+                        .HasDatabaseName("IX_PlacementQuestions_IsActive_JlptLevel");
+
+                    b.ToTable("PlacementQuestions", null, t =>
+                        {
+                            t.HasCheckConstraint("CK_PlacementQuestions_JlptLevel", "[JlptLevel] BETWEEN 1 AND 5");
+                        });
+
+                    b.HasData(PlacementSeedData.GetQuestionSeedRows());
+                });
+
             modelBuilder.Entity("Renmei.Domain.Users.RefreshToken", b =>
                 {
                     b.Property<Guid>("Id")
@@ -1072,6 +1233,52 @@ namespace Renmei.Infrastructure.Persistence.Migrations
                         .IsRequired();
                 });
 
+            modelBuilder.Entity("Renmei.Domain.Placement.PlacementAttempt", b =>
+                {
+                    b.HasOne("Renmei.Domain.Users.User", null)
+                        .WithMany()
+                        .HasForeignKey("UserId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("Renmei.Domain.Placement.PlacementAttemptAnswer", b =>
+                {
+                    b.HasOne("Renmei.Domain.Placement.PlacementAttempt", null)
+                        .WithMany("Answers")
+                        .HasForeignKey("AttemptId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.HasOne("Renmei.Domain.Placement.PlacementQuestion", null)
+                        .WithMany()
+                        .HasForeignKey("QuestionId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("Renmei.Domain.Placement.PlacementOption", null)
+                        .WithMany()
+                        .HasForeignKey("SelectedOptionId")
+                        .OnDelete(DeleteBehavior.Restrict);
+                });
+
+            modelBuilder.Entity("Renmei.Domain.Placement.PlacementOption", b =>
+                {
+                    b.HasOne("Renmei.Domain.Placement.PlacementQuestion", null)
+                        .WithMany("Options")
+                        .HasForeignKey("QuestionId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("Renmei.Domain.Placement.PlacementQuestion", b =>
+                {
+                    b.HasOne("Renmei.Domain.Content.Kanji", null)
+                        .WithMany()
+                        .HasForeignKey("KanjiId")
+                        .OnDelete(DeleteBehavior.SetNull);
+                });
+
             modelBuilder.Entity("Renmei.Domain.Users.RefreshToken", b =>
                 {
                     b.HasOne("Renmei.Domain.Users.User", null)
@@ -1121,6 +1328,16 @@ namespace Renmei.Infrastructure.Persistence.Migrations
                     b.Navigation("Meanings");
 
                     b.Navigation("Readings");
+                });
+
+            modelBuilder.Entity("Renmei.Domain.Placement.PlacementAttempt", b =>
+                {
+                    b.Navigation("Answers");
+                });
+
+            modelBuilder.Entity("Renmei.Domain.Placement.PlacementQuestion", b =>
+                {
+                    b.Navigation("Options");
                 });
 
             modelBuilder.Entity("Renmei.Domain.Users.User", b =>

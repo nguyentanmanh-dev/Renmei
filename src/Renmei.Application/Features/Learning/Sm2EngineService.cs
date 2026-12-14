@@ -269,7 +269,11 @@ public sealed class Sm2EngineService(
 
                 return new(results);
             }
-            catch (DbUpdateException ex) when (attempt == 0 && IsUniqueConstraintViolation(ex))
+            catch (DbUpdateException ex) when (attempt < 3 && IsUniqueConstraintViolation(ex))
+            {
+                db.ClearChangeTracker();
+            }
+            catch (ArgumentException ex) when (attempt < 3 && ex.Message.Contains("same key", StringComparison.OrdinalIgnoreCase))
             {
                 db.ClearChangeTracker();
             }

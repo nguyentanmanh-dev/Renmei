@@ -3,13 +3,17 @@ using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
 using Renmei.Application.Abstractions;
 using Renmei.Application.Features.Auth;
+using Renmei.Application.Features.Placement;
 
 namespace Renmei.WebApi.Controllers;
 
 [ApiController]
 [Route("api/v1/me")]
 [Authorize]
-public sealed class MeController(ICurrentUser currentUser, IApplicationDbContext db) : ControllerBase
+public sealed class MeController(
+    ICurrentUser currentUser,
+    IApplicationDbContext db,
+    IPlacementService? placementService = null) : ControllerBase
 {
     [HttpGet(Name = "getMe")]
     [ProducesResponseType<UserProfileDto>(StatusCodes.Status200OK)]
@@ -39,6 +43,40 @@ public sealed class MeController(ICurrentUser currentUser, IApplicationDbContext
             .Select(r => r.Name)
             .ToListAsync(ct);
 
-        return Ok(new UserProfileDto(user.Id, user.Email, user.DisplayName, roles));
+        return Ok(UserProfileDto.FromUser(user, roles));
+    }
+
+    [HttpPut("level", Name = "chooseLevel")]
+    [ProducesResponseType<UserProfileDto>(StatusCodes.Status200OK)]
+    [ProducesResponseType(StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(StatusCodes.Status401Unauthorized)]
+    public async Task<ActionResult<UserProfileDto>> ChooseLevel(
+        ChooseLevelRequest request,
+        CancellationToken ct)
+    {
+        if (placementService is null)
+        {
+            throw new InvalidOperationException("IPlacementService is required for ChooseLevel.");
+        }
+
+        var res = await placementService.ChooseLevelAsync(request, ct);
+        if (res.IsSuccess)
+        {
+            return Ok(res.Value);
+        }
+
+        return res.Error switch
+        {
+            PlacementError.Unauthorized => Problem(
+                statusCode: StatusCodes.Status401Unauthorized,
+                type: "auth-unauthorized",
+                title: "Authenticated active user account is required.",
+                detail: res.Detail),
+            _ => Problem(
+                statusCode: StatusCodes.Status400BadRequest,
+                type: "validation-error",
+                title: "Invalid starting JLPT level selection.",
+                detail: res.Detail)
+        };
     }
 }
