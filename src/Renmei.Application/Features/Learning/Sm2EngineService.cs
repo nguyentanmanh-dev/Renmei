@@ -15,6 +15,9 @@ public sealed class Sm2EngineService(
     IValidator<ReviewRequest>? reviewValidator = null,
     IValidator<ReviewBatchRequest>? batchValidator = null) : ISm2EngineService
 {
+    private static readonly SemaphoreSlim[] UserExecutionGates =
+        Enumerable.Range(0, 64).Select(_ => new SemaphoreSlim(1, 1)).ToArray();
+
     private readonly TimeProvider _clock = clock ?? TimeProvider.System;
     private readonly IValidator<ReviewRequest> _reviewValidator = reviewValidator ?? new ReviewRequestValidator();
     private readonly IValidator<ReviewBatchRequest> _batchValidator = batchValidator ?? new ReviewBatchRequestValidator();
@@ -100,8 +103,12 @@ public sealed class Sm2EngineService(
         var nowUtc = _clock.GetUtcNow().UtcDateTime;
         var todayStudyDate = StudyDateResolver.ResolveStudyDate(nowUtc, user.TimeZone);
         var distinctEventIds = eventToKanji.Keys.ToList();
+        var userGate = UserExecutionGates[(uint)userId.GetHashCode() % (uint)UserExecutionGates.Length];
 
-        for (var attempt = 0; ; attempt++)
+        await userGate.WaitAsync(ct);
+        try
+        {
+            for (var attempt = 0; ; attempt++)
         {
             var existingLogs = await db.ReviewLogs
                 .AsNoTracking()
@@ -277,6 +284,11 @@ public sealed class Sm2EngineService(
             {
                 db.ClearChangeTracker();
             }
+            }
+        }
+        finally
+        {
+            userGate.Release();
         }
     }
 

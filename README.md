@@ -20,7 +20,7 @@ Importer (CLI Pipeline: Kiểm tra bản quyền nguồn, đối chiếu Hán Vi
 - `Renmei.Infrastructure.Tests`: Kiểm thử `JwtAccessTokenGenerator`, `IdentityPasswordHasher` (`210k` vòng), `AdminSeeder`.
 - `Renmei.Architecture.Tests`: Kiểm thử ranh giới Clean Architecture, khóa phiên bản `.NET 10`, bảo mật Endpoint/Policy, Serilog redaction và tích hợp HTTP toàn luồng.
 - `Importer.Tests`: Kiểm thử bộ nạp và xác thực bản quyền học liệu Kanji.
-- `Postman/`: Bộ Postman Collection v2.1 kiểm thử vòng đời xác thực & JWT.
+- `Postman/`: Bộ Postman Collection v2.1 kiểm thử tự động vòng đời xác thực & JWT (`Renmei.Auth.postman_collection.json`) và toàn luồng học mới, hàng đợi hằng ngày & ôn tập SM-2 (`Renmei.ReviewFlow.postman_collection.json`).
 
 ## 2. Khởi chạy & Kiểm thử nhanh
 
