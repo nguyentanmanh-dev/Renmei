@@ -23,6 +23,19 @@ public sealed class ReviewController(ISm2EngineService service) : ControllerBase
         return res.IsSuccess ? Ok(res.Value) : MapError(res);
     }
 
+    [HttpPost("batch", Name = "submitReviewBatch")]
+    [ProducesResponseType<ReviewBatchResultDto>(StatusCodes.Status200OK)]
+    [ProducesResponseType(StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(StatusCodes.Status404NotFound)]
+    [ProducesResponseType(StatusCodes.Status409Conflict)]
+    public async Task<ActionResult<ReviewBatchResultDto>> SubmitReviewBatch(
+        ReviewBatchRequest request,
+        CancellationToken ct)
+    {
+        var res = await service.SubmitBatchAsync(request, ct);
+        return res.IsSuccess ? Ok(res.Value) : MapError(res);
+    }
+
     private ActionResult MapError<T>(LearningResult<T> res) => res.Error switch
     {
         LearningError.Unauthorized => Problem(

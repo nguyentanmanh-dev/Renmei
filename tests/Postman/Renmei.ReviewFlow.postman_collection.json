@@ -1,0 +1,1392 @@
+{
+  "info": {
+    "_postman_id": "c72e91f4-85a3-4d21-b9e0-64f3a1c82026",
+    "name": "Renmei API v1 — Toàn luồng Học & Ôn tập SM-2 (End-to-End Review Lifecycle)",
+    "description": "Bộ kiểm thử Postman tự động (Collection v2.1) cho toàn bộ vòng đời học mới, hàng đợi hằng ngày và ôn tập lặp lại ngắt quãng SM-2 của Renmei Backend (.NET 10 Web API).\n\nBao phủ xuyên suốt 5 chặng nghiệp vụ:\n1. FR-001 & FR-002 (NFR-005): Đăng ký, đăng nhập học viên mới, làm bài Placement Test 20–30 câu cố định nhận 'điểm bắt đầu gợi ý' (không phải đánh giá chính thức, không ghi đè cứng CurrentLevel) và tự chọn level bắt đầu.\n2. FR-004 & FR-005: Tra cứu danh sách/chi tiết Kanji N5 đã xuất bản (trạng thái New), mở khóa tường minh thẻ mới qua POST /api/v1/learning/start, chốt level N5 qua PUT /api/v1/me/level và tải hàng đợi hằng ngày GET /api/v1/queue/today.\n3. FR-003 (AC-01..AC-05) & FR-004 (AC-02..AC-03): Chấm điểm ôn tập SM-2 cho các nút Nhớ (Rating=4), Dễ (Rating=5), Quên (Rating=1); xác minh thẻ Nhớ/Dễ lên lịch ngày kế tiếp và rút khỏi hàng đợi hôm nay, còn thẻ Quên reset về Learning và nổi lên đầu hàng đợi hôm nay với loại Overdue.\n4. FR-003 (AC-03) & NFR-003: Gửi lại cùng ClientEventId đảm bảo tính Idempotent (duplicate=true, không nhân đôi tiến độ SM-2) và đồng bộ lô ngoại tuyến POST /api/v1/reviews/batch để ôn vượt qua thẻ Quên.\n5. NFR-002 & Validation: Chặn tái sử dụng ClientEventId sai ngữ cảnh (409 review-client-event-conflict), Rating ngoài biên 0..5 (400), Kanji không tồn tại (404 kanji-not-found), thiếu JWT Bearer (401) và yêu cầu học mới không hợp lệ (400).",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "variable": [
+    {
+      "key": "baseUrl",
+      "value": "http://localhost:5000",
+      "type": "string"
+    },
+    {
+      "key": "runId",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "learnerEmail",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "testPassword",
+      "value": "Renmei@Test2026!",
+      "type": "string"
+    },
+    {
+      "key": "userId",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "accessToken",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "refreshToken",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "placementAttemptId",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "placementAnswersJson",
+      "value": "[]",
+      "type": "string"
+    },
+    {
+      "key": "suggestedLevel",
+      "value": "5",
+      "type": "string"
+    },
+    {
+      "key": "kanjiId1",
+      "value": "0",
+      "type": "string"
+    },
+    {
+      "key": "kanjiId2",
+      "value": "0",
+      "type": "string"
+    },
+    {
+      "key": "kanjiId3",
+      "value": "0",
+      "type": "string"
+    },
+    {
+      "key": "queueDate",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "reviewEventId1",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "reviewEventId2",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "reviewEventId3",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "batchRecoveryEventId3",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "batchGraduateEventId1",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "invalidRatingEventId",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "missingKanjiEventId",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "expectedNextReviewDate1",
+      "value": "",
+      "type": "string"
+    }
+  ],
+  "item": [
+    {
+      "name": "01. Khởi tạo Học viên & Định hướng Trình độ (Auth & Placement)",
+      "description": "Đăng ký học viên mới, đăng nhập lấy JWT và làm bài Placement Test 20–30 câu cố định để nhận điểm bắt đầu gợi ý trước khi vào luồng học/ôn tập (FR-001, FR-002, NFR-005).",
+      "item": [
+        {
+          "name": "TC-REV-01: Đăng ký tài khoản học viên mới (FR-001)",
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "function uuidv4() {",
+                  "    return 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, function (c) {",
+                  "        const r = Math.random() * 16 | 0;",
+                  "        const v = c === 'x' ? r : (r & 0x3 | 0x8);",
+                  "        return v.toString(16);",
+                  "    });",
+                  "}",
+                  "",
+                  "const runId = `${Date.now()}-${Math.floor(Math.random() * 100000)}`;",
+                  "pm.collectionVariables.set('runId', runId);",
+                  "pm.collectionVariables.set('learnerEmail', `postman.review.${runId}@renmei.vn`);",
+                  "pm.collectionVariables.set('reviewEventId1', uuidv4());",
+                  "pm.collectionVariables.set('reviewEventId2', uuidv4());",
+                  "pm.collectionVariables.set('reviewEventId3', uuidv4());",
+                  "pm.collectionVariables.set('batchRecoveryEventId3', uuidv4());",
+                  "pm.collectionVariables.set('batchGraduateEventId1', uuidv4());",
+                  "pm.collectionVariables.set('invalidRatingEventId', uuidv4());",
+                  "pm.collectionVariables.set('missingKanjiEventId', uuidv4());"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('TC-REV-01: Đăng ký học viên trả về 201 Created', function () {",
+                  "    pm.response.to.have.status(201);",
+                  "});",
+                  "",
+                  "pm.test('TC-REV-01: Lưu userId hợp lệ định dạng UUID', function () {",
+                  "    const body = pm.response.json();",
+                  "    pm.expect(body.id).to.match(/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i);",
+                  "    pm.expect(body.status).to.eql('Created');",
+                  "    pm.collectionVariables.set('userId', body.id);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "auth": {
+              "type": "noauth"
+            },
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"email\": \"{{learnerEmail}}\",\n  \"password\": \"{{testPassword}}\",\n  \"displayName\": \"Học viên Ôn tập SM-2\"\n}"
+            },
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/auth/register",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "auth",
+                "register"
+              ]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "TC-REV-02: Đăng nhập học viên nhận JWT Bearer Token (FR-001)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('TC-REV-02: Đăng nhập thành công trả về 200 OK', function () {",
+                  "    pm.response.to.have.status(200);",
+                  "});",
+                  "",
+                  "pm.test('TC-REV-02: Nhận accessToken hợp lệ và currentLevel ban đầu là null', function () {",
+                  "    const body = pm.response.json();",
+                  "    pm.expect(body.accessToken).to.be.a('string').and.not.empty;",
+                  "    pm.expect(body.refreshToken).to.be.a('string').with.lengthOf(43);",
+                  "    pm.expect(body.user.id).to.eql(pm.variables.get('userId'));",
+                  "    pm.expect(body.user.currentLevel).to.be.null;",
+                  "    pm.collectionVariables.set('accessToken', body.accessToken);",
+                  "    pm.collectionVariables.set('refreshToken', body.refreshToken);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "auth": {
+              "type": "noauth"
+            },
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"email\": \"{{learnerEmail}}\",\n  \"password\": \"{{testPassword}}\"\n}"
+            },
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/auth/login",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "auth",
+                "login"
+              ]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "TC-REV-03: Bắt đầu Placement Test nhận bộ 20–30 câu cố định (FR-002 AC-01)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('TC-REV-03: Khởi tạo bài Placement Test trả về 201 Created', function () {",
+                  "    pm.response.to.have.status(201);",
+                  "});",
+                  "",
+                  "pm.test('TC-REV-03: Bộ đề cố định nằm trong khoảng 20–30 câu và không lộ đáp án isCorrect', function () {",
+                  "    const rawText = pm.response.text();",
+                  "    pm.expect(rawText.toLowerCase()).to.not.include('iscorrect');",
+                  "",
+                  "    const body = pm.response.json();",
+                  "    pm.expect(body.attemptId).to.be.a('string').and.not.empty;",
+                  "    pm.expect(body.questions).to.be.an('array');",
+                  "    pm.expect(body.questions.length).to.be.within(20, 30);",
+                  "",
+                  "    const sampleAnswers = body.questions.slice(0, 5).map(q => ({",
+                  "        questionId: q.id,",
+                  "        optionId: q.options[0].id",
+                  "    }));",
+                  "",
+                  "    pm.collectionVariables.set('placementAttemptId', body.attemptId);",
+                  "    pm.collectionVariables.set('placementAnswersJson', JSON.stringify(sampleAnswers));",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{accessToken}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "method": "POST",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/placement-test/attempts",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "placement-test",
+                "attempts"
+              ]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "TC-REV-04: Nộp Placement Test nhận Điểm bắt đầu gợi ý không ép cứng Level (FR-002 AC-01)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('TC-REV-04: Nộp bài Placement Test trả về 200 OK', function () {",
+                  "    pm.response.to.have.status(200);",
+                  "});",
+                  "",
+                  "pm.test('TC-REV-04: Trả về điểm bắt đầu gợi ý (1..5) và xác nhận không phải đánh giá chính thức', function () {",
+                  "    const body = pm.response.json();",
+                  "    pm.expect(body.total).to.be.within(20, 30);",
+                  "    pm.expect(body.score).to.be.within(0, body.total);",
+                  "    pm.expect(body.suggestedLevel).to.be.within(1, 5);",
+                  "    pm.expect(body.isOfficialAssessment).to.eql(false);",
+                  "    pm.collectionVariables.set('suggestedLevel', String(body.suggestedLevel));",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{accessToken}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"answers\": {{placementAnswersJson}}\n}"
+            },
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/placement-test/attempts/{{placementAttemptId}}/submit",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "placement-test",
+                "attempts",
+                "{{placementAttemptId}}",
+                "submit"
+              ]
+            }
+          },
+          "response": []
+        }
+      ]
+    },
+    {
+      "name": "02. Tra cứu Kanji, Mở khóa Học mới & Hàng đợi Hằng ngày (Kanji, Learning & Queue)",
+      "description": "Tra cứu bộ chữ Kanji N5 đã xuất bản, kiểm tra trạng thái New ban đầu, mở khóa thẻ mới vào lộ trình học, tự chọn level bắt đầu N5 và nạp hàng đợi hằng ngày (FR-002 AC-03, FR-004, FR-005).",
+      "item": [
+        {
+          "name": "TC-REV-05: Tra cứu danh sách Kanji N5 đã xuất bản (FR-005)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('TC-REV-05: Danh sách Kanji N5 trả về 200 OK', function () {",
+                  "    pm.response.to.have.status(200);",
+                  "});",
+                  "",
+                  "pm.test('TC-REV-05: Chọn 3 chữ Kanji N5 đầu tiên để đưa vào luồng học & ôn tập', function () {",
+                  "    const body = pm.response.json();",
+                  "    pm.expect(body.items).to.be.an('array');",
+                  "    pm.expect(body.items.length, 'Cần tối thiểu 3 chữ Kanji N5 Published (hãy chạy src/Importer nếu DB trống)').to.be.at.least(3);",
+                  "    pm.expect(body.items[0].jlptLevel).to.eql(5);",
+                  "",
+                  "    pm.collectionVariables.set('kanjiId1', String(body.items[0].id));",
+                  "    pm.collectionVariables.set('kanjiId2', String(body.items[1].id));",
+                  "    pm.collectionVariables.set('kanjiId3', String(body.items[2].id));",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{accessToken}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/kanji?level=5&page=1&pageSize=10",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "kanji"
+              ],
+              "query": [
+                {
+                  "key": "level",
+                  "value": "5"
+                },
+                {
+                  "key": "page",
+                  "value": "1"
+                },
+                {
+                  "key": "pageSize",
+                  "value": "10"
+                }
+              ]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "TC-REV-06: Xem chi tiết thẻ Kanji #1 ở trạng thái New trước khi học (FR-005)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('TC-REV-06: Chi tiết Kanji trả về 200 OK', function () {",
+                  "    pm.response.to.have.status(200);",
+                  "});",
+                  "",
+                  "pm.test('TC-REV-06: Đầy đủ cách đọc, nghĩa Hán Việt, từ ghép ví dụ và state = New', function () {",
+                  "    const k = pm.response.json();",
+                  "    pm.expect(k.id).to.eql(Number(pm.variables.get('kanjiId1')));",
+                  "    pm.expect(k.jlptLevel).to.eql(5);",
+                  "    pm.expect(k.readings).to.be.an('array').and.not.empty;",
+                  "    pm.expect(k.meanings).to.be.an('array').and.not.empty;",
+                  "    pm.expect(k.exampleWords).to.be.an('array').and.not.empty;",
+                  "    pm.expect(k.state).to.eql('New');",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{accessToken}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/kanji/{{kanjiId1}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "kanji",
+                "{{kanjiId1}}"
+              ]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "TC-REV-07: Mở khóa tường minh 3 thẻ Kanji N5 vào phiên học mới (FR-004)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('TC-REV-07: POST /api/v1/learning/start trả về 200 OK', function () {",
+                  "    pm.response.to.have.status(200);",
+                  "});",
+                  "",
+                  "pm.test('TC-REV-07: Mở khóa đúng 3 thẻ mới (kind = New, state = Learning)', function () {",
+                  "    const q = pm.response.json();",
+                  "    pm.expect(q.newCardsCount).to.eql(3);",
+                  "    pm.expect(q.reviewCardsCount).to.eql(0);",
+                  "    pm.expect(q.items).to.have.lengthOf(3);",
+                  "",
+                  "    const unlockedIds = q.items.map(i => i.kanjiId);",
+                  "    pm.expect(unlockedIds).to.include(Number(pm.variables.get('kanjiId1')));",
+                  "    pm.expect(unlockedIds).to.include(Number(pm.variables.get('kanjiId2')));",
+                  "    pm.expect(unlockedIds).to.include(Number(pm.variables.get('kanjiId3')));",
+                  "    q.items.forEach(item => {",
+                  "        pm.expect(item.kind).to.eql('New');",
+                  "        pm.expect(item.kanji.state).to.eql('Learning');",
+                  "    });",
+                  "    pm.collectionVariables.set('queueDate', q.date);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{accessToken}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"kanjiIds\": [\n    {{kanjiId1}},\n    {{kanjiId2}},\n    {{kanjiId3}}\n  ]\n}"
+            },
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/learning/start",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "learning",
+                "start"
+              ]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "TC-REV-08: Người học tự chọn Level bắt đầu N5 (FR-002 AC-03, NFR-005)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('TC-REV-08: PUT /api/v1/me/level trả về 200 OK', function () {",
+                  "    pm.response.to.have.status(200);",
+                  "});",
+                  "",
+                  "pm.test('TC-REV-08: Hồ sơ cập nhật currentLevel = 5 (N5)', function () {",
+                  "    const profile = pm.response.json();",
+                  "    pm.expect(profile.id).to.eql(pm.variables.get('userId'));",
+                  "    pm.expect(profile.currentLevel).to.eql(5);",
+                  "    pm.expect(profile.dailyNewCardGoal).to.be.at.least(1);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{accessToken}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "method": "PUT",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"level\": 5\n}"
+            },
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/me/level",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "me",
+                "level"
+              ]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "TC-REV-09: Tải Hàng đợi học hằng ngày & kiểm tra thứ tự ưu tiên (FR-004 AC-01, AC-03)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('TC-REV-09: GET /api/v1/queue/today trả về 200 OK', function () {",
+                  "    pm.response.to.have.status(200);",
+                  "});",
+                  "",
+                  "pm.test('TC-REV-09: Hàng đợi chứa đủ 3 thẻ đã mở khóa và sắp xếp đúng thứ tự Overdue -> Review -> New', function () {",
+                  "    const q = pm.response.json();",
+                  "    pm.expect(q.date).to.match(/^\\d{4}-\\d{2}-\\d{2}$/);",
+                  "    pm.expect(q.newCardsCount).to.be.at.least(3);",
+                  "    pm.expect(q.completedToday).to.eql(0);",
+                  "",
+                  "    const rank = { Overdue: 0, Review: 1, New: 2 };",
+                  "    for (let i = 1; i < q.items.length; i++) {",
+                  "        pm.expect(rank[q.items[i].kind]).to.be.at.least(rank[q.items[i - 1].kind]);",
+                  "    }",
+                  "    pm.collectionVariables.set('queueDate', q.date);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{accessToken}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/queue/today",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "queue",
+                "today"
+              ]
+            }
+          },
+          "response": []
+        }
+      ]
+    },
+    {
+      "name": "03. Chấm điểm Ôn tập SM-2 & Cập nhật Hàng đợi Thời gian thực (Reviews & Real-time Queue)",
+      "description": "Thực hiện chấm điểm SM-2 qua POST /api/v1/reviews cho 3 kịch bản Nhớ (Rating=4), Dễ (Rating=5) và Quên (Rating=1), sau đó kiểm chứng đồng bộ hàng đợi hằng ngày và trạng thái thẻ Kanji (FR-003 AC-01..AC-03, FR-004 AC-02..AC-03).",
+      "item": [
+        {
+          "name": "TC-REV-10: Ôn thẻ #1 bấm 'Nhớ' (Rating = 4) — Lên lịch ngày kế tiếp (FR-003 AC-01, AC-03)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('TC-REV-10: Chấm điểm Nhớ (Rating=4) trả về 200 OK', function () {",
+                  "    pm.response.to.have.status(200);",
+                  "});",
+                  "",
+                  "pm.test('TC-REV-10: Lần nhớ đầu tiên (Repetitions=1) giữ state = Learning, intervalDays = 1, easeFactor = 2.5, hẹn ôn ngày mai', function () {",
+                  "    const r = pm.response.json();",
+                  "    const today = pm.variables.get('queueDate');",
+                  "    pm.expect(r.kanjiId).to.eql(Number(pm.variables.get('kanjiId1')));",
+                  "    pm.expect(r.state).to.eql('Learning');",
+                  "    pm.expect(r.intervalDays).to.eql(1);",
+                  "    pm.expect(r.easeFactor).to.eql(2.5);",
+                  "    pm.expect(r.duplicate).to.eql(false);",
+                  "    pm.expect(r.nextReviewDate > today, `nextReviewDate (${r.nextReviewDate}) phải sau hôm nay (${today})`).to.be.true;",
+                  "    pm.collectionVariables.set('expectedNextReviewDate1', r.nextReviewDate);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{accessToken}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"clientEventId\": \"{{reviewEventId1}}\",\n  \"kanjiId\": {{kanjiId1}},\n  \"rating\": 4,\n  \"timeTakenMs\": 1250\n}"
+            },
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/reviews",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "reviews"
+              ]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "TC-REV-11: Ôn thẻ #2 bấm 'Dễ' (Rating = 5) — Tăng EaseFactor lên 2.6 (FR-003 AC-01)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('TC-REV-11: Chấm điểm Dễ (Rating=5) trả về 200 OK', function () {",
+                  "    pm.response.to.have.status(200);",
+                  "});",
+                  "",
+                  "pm.test('TC-REV-11: EaseFactor tăng lên 2.6, intervalDays = 1 ở lần nhớ đầu tiên (state = Learning)', function () {",
+                  "    const r = pm.response.json();",
+                  "    pm.expect(r.kanjiId).to.eql(Number(pm.variables.get('kanjiId2')));",
+                  "    pm.expect(r.state).to.eql('Learning');",
+                  "    pm.expect(r.intervalDays).to.eql(1);",
+                  "    pm.expect(r.easeFactor).to.be.closeTo(2.6, 0.001);",
+                  "    pm.expect(r.duplicate).to.eql(false);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{accessToken}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"clientEventId\": \"{{reviewEventId2}}\",\n  \"kanjiId\": {{kanjiId2}},\n  \"rating\": 5,\n  \"timeTakenMs\": 850\n}"
+            },
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/reviews",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "reviews"
+              ]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "TC-REV-12: Ôn thẻ #3 bấm 'Quên' (Rating = 1) — Đưa lại vào hàng đợi cùng ngày (FR-003 AC-02)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('TC-REV-12: Chấm điểm Quên (Rating=1) trả về 200 OK', function () {",
+                  "    pm.response.to.have.status(200);",
+                  "});",
+                  "",
+                  "pm.test('TC-REV-12: Thẻ giữ trạng thái Learning, nextReviewDate = hôm nay và remainingReview >= 1', function () {",
+                  "    const r = pm.response.json();",
+                  "    const today = pm.variables.get('queueDate');",
+                  "    pm.expect(r.kanjiId).to.eql(Number(pm.variables.get('kanjiId3')));",
+                  "    pm.expect(r.state).to.eql('Learning');",
+                  "    pm.expect(r.intervalDays).to.eql(1);",
+                  "    pm.expect(r.easeFactor).to.be.at.least(1.3).and.below(2.5);",
+                  "    pm.expect(r.nextReviewDate).to.eql(today);",
+                  "    pm.expect(r.remainingReview).to.be.at.least(1);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{accessToken}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"clientEventId\": \"{{reviewEventId3}}\",\n  \"kanjiId\": {{kanjiId3}},\n  \"rating\": 1,\n  \"timeTakenMs\": 2400\n}"
+            },
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/reviews",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "reviews"
+              ]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "TC-REV-13: Kiểm tra Hàng đợi hôm nay — Thẻ Nhớ/Dễ rút đi, thẻ Quên đứng đầu Overdue (FR-004 AC-02, AC-03)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('TC-REV-13: GET /api/v1/queue/today trả về 200 OK', function () {",
+                  "    pm.response.to.have.status(200);",
+                  "});",
+                  "",
+                  "pm.test('TC-REV-13: completedToday = 3, thẻ #1 & #2 đã rời hàng đợi, thẻ #3 đứng đầu với kind = Overdue', function () {",
+                  "    const q = pm.response.json();",
+                  "    const id1 = Number(pm.variables.get('kanjiId1'));",
+                  "    const id2 = Number(pm.variables.get('kanjiId2'));",
+                  "    const id3 = Number(pm.variables.get('kanjiId3'));",
+                  "",
+                  "    pm.expect(q.completedToday).to.eql(3);",
+                  "    pm.expect(q.reviewCardsCount).to.eql(1);",
+                  "",
+                  "    const remainingIds = q.items.map(i => i.kanjiId);",
+                  "    pm.expect(remainingIds).to.not.include(id1);",
+                  "    pm.expect(remainingIds).to.not.include(id2);",
+                  "    pm.expect(q.items[0].kanjiId).to.eql(id3);",
+                  "    pm.expect(q.items[0].kind).to.eql('Overdue');",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{accessToken}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/queue/today",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "queue",
+                "today"
+              ]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "TC-REV-14: Kiểm tra chi tiết Kanji #1 đã đồng bộ state = Learning sau lần nhớ đầu (FR-005)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('TC-REV-14: GET /api/v1/kanji/{{kanjiId1}} trả về 200 OK với state = Learning', function () {",
+                  "    pm.response.to.have.status(200);",
+                  "    const k = pm.response.json();",
+                  "    pm.expect(k.id).to.eql(Number(pm.variables.get('kanjiId1')));",
+                  "    pm.expect(k.state).to.eql('Learning');",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{accessToken}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/kanji/{{kanjiId1}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "kanji",
+                "{{kanjiId1}}"
+              ]
+            }
+          },
+          "response": []
+        }
+      ]
+    },
+    {
+      "name": "04. Chống Gửi trùng Idempotent & Đồng bộ Lô Ngoại tuyến (Idempotency & Offline Batch Sync)",
+      "description": "Kiểm chứng cơ chế chống gửi trùng ClientEventId khi mạng chập chờn và API đồng bộ hàng loạt lượt ôn POST /api/v1/reviews/batch khi có mạng trở lại (FR-003 AC-03, NFR-003).",
+      "item": [
+        {
+          "name": "TC-REV-15: Gửi lặp lại ClientEventId của thẻ #1 — Idempotent không cộng dồn SM-2 (FR-003 AC-03)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('TC-REV-15: Gửi lại cùng ClientEventId trả về 200 OK', function () {",
+                  "    pm.response.to.have.status(200);",
+                  "});",
+                  "",
+                  "pm.test('TC-REV-15: Cờ duplicate = true, giữ nguyên intervalDays = 1 và nextReviewDate ban đầu', function () {",
+                  "    const r = pm.response.json();",
+                  "    pm.expect(r.duplicate).to.eql(true);",
+                  "    pm.expect(r.intervalDays).to.eql(1);",
+                  "    pm.expect(r.easeFactor).to.eql(2.5);",
+                  "    pm.expect(r.nextReviewDate).to.eql(pm.variables.get('expectedNextReviewDate1'));",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{accessToken}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"clientEventId\": \"{{reviewEventId1}}\",\n  \"kanjiId\": {{kanjiId1}},\n  \"rating\": 4,\n  \"timeTakenMs\": 1250\n}"
+            },
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/reviews",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "reviews"
+              ]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "TC-REV-16: Đồng bộ lô ngoại tuyến POST /api/v1/reviews/batch — Bản tin trùng #2, ôn qua thẻ Quên #3 và nâng thẻ #1 lên Review (NFR-003)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('TC-REV-16: Đồng bộ lô ôn tập trả về 200 OK', function () {",
+                  "    pm.response.to.have.status(200);",
+                  "});",
+                  "",
+                  "pm.test('TC-REV-16: Xử lý chính xác bản tin trùng #2 (duplicate=true), ôn qua thẻ Quên #3 (interval=1) và tốt nghiệp thẻ #1 lên Review (interval=6)', function () {",
+                  "    const body = pm.response.json();",
+                  "    pm.expect(body.results).to.be.an('array').with.lengthOf(3);",
+                  "",
+                  "    pm.expect(body.results[0].kanjiId).to.eql(Number(pm.variables.get('kanjiId2')));",
+                  "    pm.expect(body.results[0].duplicate).to.eql(true);",
+                  "",
+                  "    pm.expect(body.results[1].kanjiId).to.eql(Number(pm.variables.get('kanjiId3')));",
+                  "    pm.expect(body.results[1].duplicate).to.eql(false);",
+                  "    pm.expect(body.results[1].state).to.eql('Learning');",
+                  "    pm.expect(body.results[1].intervalDays).to.eql(1);",
+                  "",
+                  "    pm.expect(body.results[2].kanjiId).to.eql(Number(pm.variables.get('kanjiId1')));",
+                  "    pm.expect(body.results[2].duplicate).to.eql(false);",
+                  "    pm.expect(body.results[2].state).to.eql('Review');",
+                  "    pm.expect(body.results[2].intervalDays).to.eql(6);",
+                  "    pm.expect(body.results[2].remainingReview).to.eql(0);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{accessToken}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"reviews\": [\n    {\n      \"clientEventId\": \"{{reviewEventId2}}\",\n      \"kanjiId\": {{kanjiId2}},\n      \"rating\": 5,\n      \"timeTakenMs\": 850\n    },\n    {\n      \"clientEventId\": \"{{batchRecoveryEventId3}}\",\n      \"kanjiId\": {{kanjiId3}},\n      \"rating\": 3,\n      \"timeTakenMs\": 1500\n    },\n    {\n      \"clientEventId\": \"{{batchGraduateEventId1}}\",\n      \"kanjiId\": {{kanjiId1}},\n      \"rating\": 4,\n      \"timeTakenMs\": 950\n    }\n  ]\n}"
+            },
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/reviews/batch",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "reviews",
+                "batch"
+              ]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "TC-REV-17: Xác nhận Hàng đợi hôm nay đã sạch thẻ Overdue sau khi ôn bù thẻ #3 (FR-004 AC-02)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('TC-REV-17: Hàng đợi hôm nay không còn thẻ Overdue / Review tồn đọng', function () {",
+                  "    pm.response.to.have.status(200);",
+                  "    const q = pm.response.json();",
+                  "    pm.expect(q.reviewCardsCount).to.eql(0);",
+                  "    pm.expect(q.completedToday).to.eql(3);",
+                  "    const remainingIds = q.items.map(i => i.kanjiId);",
+                  "    pm.expect(remainingIds).to.not.include(Number(pm.variables.get('kanjiId3')));",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{accessToken}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/queue/today",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "queue",
+                "today"
+              ]
+            }
+          },
+          "response": []
+        }
+      ]
+    },
+    {
+      "name": "05. Kiểm soát Ràng buộc Nghiệp vụ, Xung đột & Bảo mật (Validation, Conflict & Security)",
+      "description": "Kiểm chứng các phản hồi lỗi ProblemDetails chuẩn RFC 9457 cho xung đột ClientEventId, sai dữ liệu đầu vào, Kanji không tồn tại và truy cập không xác thực (FR-003, FR-004, NFR-002).",
+      "item": [
+        {
+          "name": "TC-REV-18: Tái sử dụng ClientEventId cũ cho chữ Kanji khác bị chặn 409 Conflict",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('TC-REV-18: Tái sử dụng ClientEventId sai ngữ cảnh trả về 409 Conflict', function () {",
+                  "    pm.response.to.have.status(409);",
+                  "});",
+                  "",
+                  "pm.test('TC-REV-18: Trả về ProblemDetails với type = review-client-event-conflict', function () {",
+                  "    pm.expect(pm.response.headers.get('Content-Type')).to.include('application/problem+json');",
+                  "    const problem = pm.response.json();",
+                  "    pm.expect(problem.status).to.eql(409);",
+                  "    pm.expect(problem.type).to.eql('review-client-event-conflict');",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{accessToken}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"clientEventId\": \"{{reviewEventId1}}\",\n  \"kanjiId\": {{kanjiId2}},\n  \"rating\": 4,\n  \"timeTakenMs\": 900\n}"
+            },
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/reviews",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "reviews"
+              ]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "TC-REV-19: Chấm điểm với Rating ngoài biên 0..5 bị chặn 400 Bad Request",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('TC-REV-19: Rating ngoài biên 0..5 bị từ chối với 400 Bad Request', function () {",
+                  "    pm.response.to.have.status(400);",
+                  "    pm.expect(pm.response.headers.get('Content-Type')).to.include('application/problem+json');",
+                  "    const problem = pm.response.json();",
+                  "    pm.expect(problem.status).to.eql(400);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{accessToken}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"clientEventId\": \"{{invalidRatingEventId}}\",\n  \"kanjiId\": {{kanjiId1}},\n  \"rating\": 9,\n  \"timeTakenMs\": 1000\n}"
+            },
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/reviews",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "reviews"
+              ]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "TC-REV-20: Ôn chữ Kanji không tồn tại trả về 404 Not Found",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('TC-REV-20: Kanji không tồn tại trả về 404 Not Found kèm type = kanji-not-found', function () {",
+                  "    pm.response.to.have.status(404);",
+                  "    const problem = pm.response.json();",
+                  "    pm.expect(problem.status).to.eql(404);",
+                  "    pm.expect(problem.type).to.eql('kanji-not-found');",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{accessToken}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"clientEventId\": \"{{missingKanjiEventId}}\",\n  \"kanjiId\": 999999,\n  \"rating\": 4,\n  \"timeTakenMs\": 1000\n}"
+            },
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/reviews",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "reviews"
+              ]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "TC-REV-21: Gửi lượt ôn tập không đính kèm JWT Bearer Token bị từ chối 401 Unauthorized (NFR-002)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('TC-REV-21: Không gửi Bearer token trả về 401 Unauthorized', function () {",
+                  "    pm.response.to.have.status(401);",
+                  "    pm.expect(pm.response.headers.get('WWW-Authenticate') || '').to.include('Bearer');",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "auth": {
+              "type": "noauth"
+            },
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"clientEventId\": \"{{reviewEventId1}}\",\n  \"kanjiId\": {{kanjiId1}},\n  \"rating\": 4\n}"
+            },
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/reviews",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "reviews"
+              ]
+            }
+          },
+          "response": []
+        }
+      ]
+    }
+  ]
+}
