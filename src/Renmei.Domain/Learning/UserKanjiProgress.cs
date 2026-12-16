@@ -63,6 +63,21 @@ public class UserKanjiProgress
         DueDate ??= studyDate;
     }
 
+    /// <summary>
+    /// Khi người dùng đổi múi giờ (TimeZone), chỉ căn chỉnh lại DueDate cho các thẻ mới mở khóa chưa từng ôn tập
+    /// (LastReviewedAt == null, Repetitions == 0, LapseCount == 0), giữ nguyên tuyệt đối lịch của mọi thẻ đã có lịch sử ôn SM-2.
+    /// </summary>
+    public void RealignUntouchedNewCardDueDate(DateOnly localStudyDate)
+    {
+        if (State == KanjiProgressState.Learning
+            && LastReviewedAt is null
+            && Repetitions == 0
+            && LapseCount == 0)
+        {
+            DueDate = localStudyDate;
+        }
+    }
+
     public ReviewLog RecordReview(
         Guid clientEventId,
         int rating,

@@ -18,12 +18,17 @@ public sealed record AuthResult<T>(T? Value, AuthError? Error = null, string? De
     public bool IsSuccess => Error is null;
 }
 
-public sealed record RegisterCommand(string Email, string Password, string? DisplayName);
+public sealed record RegisterCommand(
+    string Email,
+    string Password,
+    string? DisplayName,
+    string? TimeZone = null);
 
 public sealed record RegisterRequest(
     [Required, StringLength(256)] string Email,
     [Required, StringLength(128, MinimumLength = 8)] string Password,
-    [StringLength(100)] string? DisplayName);
+    [StringLength(100)] string? DisplayName,
+    [StringLength(64)] string? TimeZone = null);
 
 public sealed record LoginRequest(
     [Required, StringLength(256)] string Email,

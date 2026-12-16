@@ -100,7 +100,7 @@ public sealed class Sm2EngineService(
             return new(default, LearningError.KanjiNotFound, $"Published Kanji '{missingId}' was not found.");
         }
 
-        var nowUtc = _clock.GetUtcNow().UtcDateTime;
+        var nowUtc = StudyDateResolver.NormalizeToUtc(_clock.GetUtcNow());
         var todayStudyDate = StudyDateResolver.ResolveStudyDate(nowUtc, user.TimeZone);
         var distinctEventIds = eventToKanji.Keys.ToList();
         var userGate = UserExecutionGates[(uint)userId.GetHashCode() % (uint)UserExecutionGates.Length];
@@ -294,13 +294,14 @@ public sealed class Sm2EngineService(
 
     private static DateTime ResolveReviewedAtUtc(DateTimeOffset? requestedReviewedAt, DateTime serverNowUtc)
     {
+        var normalizedServerNowUtc = StudyDateResolver.NormalizeToUtc(serverNowUtc);
         if (requestedReviewedAt is not { } timestamp)
         {
-            return serverNowUtc;
+            return normalizedServerNowUtc;
         }
 
-        var clientUtc = timestamp.UtcDateTime;
-        return clientUtc > serverNowUtc ? serverNowUtc : clientUtc;
+        var clientUtc = StudyDateResolver.NormalizeToUtc(timestamp);
+        return clientUtc > normalizedServerNowUtc ? normalizedServerNowUtc : clientUtc;
     }
 
     private static DateOnly ResolveFallbackDueDate(ReviewLog? persistedLog, string? timeZoneId, DateOnly defaultDate)
@@ -310,10 +311,11 @@ public sealed class Sm2EngineService(
             return defaultDate;
         }
 
-        var logStudyDate = StudyDateResolver.ResolveStudyDate(persistedLog.ReviewedAt, timeZoneId);
-        return ReviewQuality.IsRecall(persistedLog.Rating)
-            ? logStudyDate.AddDays(Math.Min(persistedLog.NewInterval, DateOnly.MaxValue.DayNumber - logStudyDate.DayNumber))
-            : logStudyDate;
+        return StudyDateResolver.CalculateDueDateFromUtc(
+            persistedLog.ReviewedAt,
+            persistedLog.NewInterval,
+            ReviewQuality.IsRecall(persistedLog.Rating),
+            timeZoneId);
     }
 
     private static bool IsUniqueConstraintViolation(DbUpdateException ex)

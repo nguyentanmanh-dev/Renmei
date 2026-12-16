@@ -3,6 +3,7 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
 using Renmei.Application.Abstractions;
 using Renmei.Domain.Enums;
+using Renmei.Domain.Learning;
 using Renmei.Domain.Users;
 
 namespace Renmei.Application.Features.Auth;
@@ -35,10 +36,13 @@ public sealed class AuthService(
             return new(default, AuthError.EmailTaken);
         }
 
-        var nowUtc = clock.GetUtcNow().UtcDateTime;
+        var nowUtc = StudyDateResolver.NormalizeToUtc(clock.GetUtcNow());
         var passwordHash = hasher.Hash(command.Password);
+        var normalizedTimeZone = string.IsNullOrWhiteSpace(command.TimeZone)
+            ? StudyDateResolver.DefaultTimeZoneId
+            : StudyDateResolver.NormalizeTimeZoneId(command.TimeZone);
 
-        var user = new User(email, passwordHash, displayName, nowUtc, emailConfirmed: false);
+        var user = new User(email, passwordHash, displayName, nowUtc, emailConfirmed: false, timeZone: normalizedTimeZone);
         user.AddRole(RoleIds.User);
 
         db.Users.Add(user);
