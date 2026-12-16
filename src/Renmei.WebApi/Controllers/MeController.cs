@@ -4,6 +4,7 @@ using Microsoft.EntityFrameworkCore;
 using Renmei.Application.Abstractions;
 using Renmei.Application.Features.Auth;
 using Renmei.Application.Features.Placement;
+using Renmei.Application.Features.Profile;
 
 namespace Renmei.WebApi.Controllers;
 
@@ -13,7 +14,8 @@ namespace Renmei.WebApi.Controllers;
 public sealed class MeController(
     ICurrentUser currentUser,
     IApplicationDbContext db,
-    IPlacementService? placementService = null) : ControllerBase
+    IPlacementService? placementService = null,
+    IUserProfileService? profileService = null) : ControllerBase
 {
     [HttpGet(Name = "getMe")]
     [ProducesResponseType<UserProfileDto>(StatusCodes.Status200OK)]
@@ -44,6 +46,40 @@ public sealed class MeController(
             .ToListAsync(ct);
 
         return Ok(UserProfileDto.FromUser(user, roles));
+    }
+
+    [HttpPatch(Name = "updateMe")]
+    [ProducesResponseType<UserProfileDto>(StatusCodes.Status200OK)]
+    [ProducesResponseType(StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(StatusCodes.Status401Unauthorized)]
+    public async Task<ActionResult<UserProfileDto>> UpdateMe(
+        UpdateProfileRequest request,
+        CancellationToken ct)
+    {
+        if (profileService is null)
+        {
+            throw new InvalidOperationException("IUserProfileService is required for UpdateMe.");
+        }
+
+        var res = await profileService.UpdateMeAsync(request, ct);
+        if (res.IsSuccess)
+        {
+            return Ok(res.Value);
+        }
+
+        return res.Error switch
+        {
+            ProfileError.Unauthorized => Problem(
+                statusCode: StatusCodes.Status401Unauthorized,
+                type: "auth-unauthorized",
+                title: "Authenticated active user account is required.",
+                detail: res.Detail),
+            _ => Problem(
+                statusCode: StatusCodes.Status400BadRequest,
+                type: "validation-error",
+                title: "Invalid profile update request.",
+                detail: res.Detail)
+        };
     }
 
     [HttpPut("level", Name = "chooseLevel")]

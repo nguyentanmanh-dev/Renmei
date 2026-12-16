@@ -15,7 +15,7 @@ public sealed class AuthController(IAuthService auth, ITokenService tokens) : Co
     [ProducesResponseType(StatusCodes.Status409Conflict)]
     public async Task<IActionResult> Register(RegisterRequest r, CancellationToken ct)
     {
-        var res = await auth.RegisterAsync(new RegisterCommand(r.Email, r.Password, r.DisplayName), ct);
+        var res = await auth.RegisterAsync(new RegisterCommand(r.Email, r.Password, r.DisplayName, r.TimeZone), ct);
         return res.Error switch
         {
             null => Created(string.Empty, new { id = res.Value, status = "Created" }),

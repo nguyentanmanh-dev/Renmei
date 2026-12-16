@@ -35,6 +35,12 @@ public sealed class ApplicationDbContext(DbContextOptions<ApplicationDbContext> 
     public DbSet<PlacementAttempt> PlacementAttempts => Set<PlacementAttempt>();
     public DbSet<PlacementAttemptAnswer> PlacementAttemptAnswers => Set<PlacementAttemptAnswer>();
 
+    protected override void OnConfiguring(DbContextOptionsBuilder optionsBuilder)
+    {
+        optionsBuilder.AddInterceptors(UtcDateTimeMaterializationInterceptor.Instance);
+        base.OnConfiguring(optionsBuilder);
+    }
+
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
         modelBuilder.ApplyConfigurationsFromAssembly(typeof(ApplicationDbContext).Assembly);
@@ -44,6 +50,7 @@ public sealed class ApplicationDbContext(DbContextOptions<ApplicationDbContext> 
     public override int SaveChanges(bool acceptAllChangesOnSuccess)
     {
         EnforceAppendOnlyEntities();
+        NormalizeTrackedDateTimesToUtc();
         return base.SaveChanges(acceptAllChangesOnSuccess);
     }
 
@@ -52,7 +59,27 @@ public sealed class ApplicationDbContext(DbContextOptions<ApplicationDbContext> 
         CancellationToken cancellationToken = default)
     {
         EnforceAppendOnlyEntities();
+        NormalizeTrackedDateTimesToUtc();
         return base.SaveChangesAsync(acceptAllChangesOnSuccess, cancellationToken);
+    }
+
+    private void NormalizeTrackedDateTimesToUtc()
+    {
+        foreach (var entry in ChangeTracker.Entries())
+        {
+            if (entry.State is not (EntityState.Added or EntityState.Modified))
+            {
+                continue;
+            }
+
+            foreach (var prop in entry.Properties)
+            {
+                if (prop.CurrentValue is DateTime dt && dt.Kind != DateTimeKind.Utc)
+                {
+                    prop.CurrentValue = StudyDateResolver.NormalizeToUtc(dt);
+                }
+            }
+        }
     }
 
     private void EnforceAppendOnlyEntities()

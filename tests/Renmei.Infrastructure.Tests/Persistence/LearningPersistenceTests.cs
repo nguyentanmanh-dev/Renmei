@@ -178,5 +178,31 @@ public sealed class LearningPersistenceTests
         var logs = await verifyDb.ReviewLogs.AsNoTracking().OrderBy(r => r.Id).ToListAsync();
         Assert.Equal(2, logs.Count);
         Assert.Equal(clientEventId, logs[0].ClientEventId);
+        Assert.All(logs, l => Assert.Equal(DateTimeKind.Utc, l.ReviewedAt.Kind));
+        Assert.Equal(DateTimeKind.Utc, finalProgress.LastReviewedAt!.Value.Kind);
+    }
+
+    [Fact]
+    [Trait("Requirement", "FR-003")]
+    public void UtcDateTimeMaterializationInterceptor_normalizes_Unspecified_timestamps_from_database_to_Utc()
+    {
+        var user = new Renmei.Domain.Users.User(
+            "utc-check@renmei.vn",
+            "hash",
+            "UTC User",
+            new DateTime(2026, 12, 16, 8, 30, 0, DateTimeKind.Utc),
+            emailConfirmed: true);
+
+        // Mô phỏng trạng thái ADO.NET SqlDataReader đọc kiểu datetime2 trả về DateTimeKind.Unspecified
+        typeof(Renmei.Domain.Users.User)
+            .GetProperty(nameof(Renmei.Domain.Users.User.CreatedAt))!
+            .SetValue(user, new DateTime(2026, 12, 16, 8, 30, 0, DateTimeKind.Unspecified));
+
+        Assert.Equal(DateTimeKind.Unspecified, user.CreatedAt.Kind);
+
+        UtcDateTimeMaterializationInterceptor.NormalizeEntityDateTimesToUtc(user);
+
+        Assert.Equal(DateTimeKind.Utc, user.CreatedAt.Kind);
+        Assert.Equal(new DateTime(2026, 12, 16, 8, 30, 0, DateTimeKind.Utc), user.CreatedAt);
     }
 }

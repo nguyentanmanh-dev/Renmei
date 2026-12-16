@@ -1,5 +1,6 @@
 using Renmei.Domain.Enums;
 using Renmei.Domain.Exceptions;
+using Renmei.Domain.Learning;
 
 namespace Renmei.Domain.Users;
 
@@ -8,6 +9,9 @@ public class User
     public const int MinJlptLevel = 1;
     public const int MaxJlptLevel = 5;
     public const int DefaultStarterJlptLevel = MaxJlptLevel;
+    public const int MinDailyNewCardGoal = 1;
+    public const int MaxDailyNewCardGoal = 100;
+    public const int MaxDisplayNameLength = 100;
 
     private readonly List<UserRole> _roles = [];
 
@@ -28,12 +32,12 @@ public class User
         Id = Guid.NewGuid();
         Email = email.Trim();
         PasswordHash = passwordHash;
-        DisplayName = displayName?.Trim();
-        DailyNewCardGoal = dailyNewCardGoal;
-        TimeZone = timeZone;
+        SetDisplayName(displayName);
+        SetDailyNewCardGoal(dailyNewCardGoal);
+        TimeZone = StudyDateResolver.NormalizeTimeZoneId(timeZone);
         Status = UserStatus.Active;
         EmailConfirmed = false;
-        CreatedAt = nowUtc;
+        CreatedAt = StudyDateResolver.NormalizeToUtc(nowUtc);
     }
 
     public Guid Id { get; private set; }
@@ -151,12 +155,51 @@ public class User
         }
 
         Status = UserStatus.Deleted;
-        DeletedAt = nowUtc;
+        DeletedAt = StudyDateResolver.NormalizeToUtc(nowUtc);
     }
 
     public TimeOnly? PreferredStudyTime { get; private set; }
 
     public int EffectiveJlptLevel => CurrentLevel ?? DefaultStarterJlptLevel;
+
+    public void SetDisplayName(string? displayName)
+    {
+        if (string.IsNullOrWhiteSpace(displayName))
+        {
+            DisplayName = null;
+            return;
+        }
+
+        var trimmed = displayName.Trim();
+        if (trimmed.Length > MaxDisplayNameLength)
+        {
+            throw new DomainException(
+                "user-invalid-display-name",
+                $"DisplayName cannot exceed {MaxDisplayNameLength} characters.");
+        }
+
+        DisplayName = trimmed;
+    }
+
+    public void SetDailyNewCardGoal(int dailyNewCardGoal)
+    {
+        if (dailyNewCardGoal is < MinDailyNewCardGoal or > MaxDailyNewCardGoal)
+        {
+            throw new DomainException(
+                "user-invalid-daily-goal",
+                $"DailyNewCardGoal must be between {MinDailyNewCardGoal} and {MaxDailyNewCardGoal}.");
+        }
+
+        DailyNewCardGoal = dailyNewCardGoal;
+    }
+
+    public void SetTimeZone(string timeZone)
+    {
+        TimeZone = StudyDateResolver.NormalizeTimeZoneId(timeZone);
+    }
+
+    public DateOnly ResolveCurrentStudyDate(DateTime utcNow)
+        => StudyDateResolver.ResolveStudyDate(utcNow, TimeZone);
 
     public void SetCurrentLevel(int level)
     {
@@ -193,7 +236,7 @@ public class User
 
     public void RecordLogin(DateTime nowUtc)
     {
-        LastLoginAt = nowUtc;
+        LastLoginAt = StudyDateResolver.NormalizeToUtc(nowUtc);
     }
 
     public void ChangePasswordHash(string newHash)

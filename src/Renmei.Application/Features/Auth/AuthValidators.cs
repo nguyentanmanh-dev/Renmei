@@ -1,4 +1,5 @@
 using FluentValidation;
+using Renmei.Domain.Learning;
 
 namespace Renmei.Application.Features.Auth;
 
@@ -51,6 +52,14 @@ public sealed class RegisterRequestValidator : AbstractValidator<RegisterRequest
             .Must(d => d!.Trim().Length <= 100)
             .When(x => !string.IsNullOrWhiteSpace(x.DisplayName))
             .WithMessage("DisplayName cannot exceed 100 characters.");
+
+        RuleFor(x => x.TimeZone)
+            .Cascade(CascadeMode.Stop)
+            .Must(tz => tz!.Trim().Length <= StudyDateResolver.MaxTimeZoneIdLength)
+            .WithMessage($"TimeZone cannot exceed {StudyDateResolver.MaxTimeZoneIdLength} characters.")
+            .Must(StudyDateResolver.IsValidTimeZoneId)
+            .WithMessage("TimeZone must be a valid IANA or system time zone identifier.")
+            .When(x => !string.IsNullOrWhiteSpace(x.TimeZone));
     }
 }
 
@@ -76,6 +85,14 @@ public sealed class RegisterCommandValidator : AbstractValidator<RegisterCommand
             .Must(d => d!.Trim().Length <= 100)
             .When(x => !string.IsNullOrWhiteSpace(x.DisplayName))
             .WithMessage("DisplayName cannot exceed 100 characters.");
+
+        RuleFor(x => x.TimeZone)
+            .Cascade(CascadeMode.Stop)
+            .Must(tz => tz!.Trim().Length <= StudyDateResolver.MaxTimeZoneIdLength)
+            .WithMessage($"TimeZone cannot exceed {StudyDateResolver.MaxTimeZoneIdLength} characters.")
+            .Must(StudyDateResolver.IsValidTimeZoneId)
+            .WithMessage("TimeZone must be a valid IANA or system time zone identifier.")
+            .When(x => !string.IsNullOrWhiteSpace(x.TimeZone));
     }
 }
 

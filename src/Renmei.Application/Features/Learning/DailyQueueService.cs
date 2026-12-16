@@ -89,7 +89,7 @@ public sealed class DailyQueueService(
             }
         }
 
-        var nowUtc = _clock.GetUtcNow().UtcDateTime;
+        var nowUtc = StudyDateResolver.NormalizeToUtc(_clock.GetUtcNow());
         var todayStudyDate = StudyDateResolver.ResolveStudyDate(nowUtc, user.TimeZone);
         var (dayStartUtc, dayEndUtc) = StudyDateResolver.GetUtcDayRange(todayStudyDate, user.TimeZone);
 
