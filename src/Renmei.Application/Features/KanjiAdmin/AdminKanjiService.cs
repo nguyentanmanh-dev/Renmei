@@ -109,7 +109,10 @@ public sealed class AdminKanjiService(
                     .ThenBy(e => e.Id)
                     .Select(e => new ExampleWordDto(e.Word, e.Reading, e.MeaningVi, e.SentenceJa))
                     .ToList(),
-                k.RowVersion))
+                k.RowVersion,
+                k.UpdatedBy,
+                k.ReviewedBy,
+                k.ReviewedAt))
             .FirstOrDefaultAsync(ct);
 
     public async Task<KanjiResult<KanjiAdminDetailDto>> CreateAsync(SaveKanjiRequest request, CancellationToken ct)
@@ -249,6 +252,7 @@ public sealed class AdminKanjiService(
         }
         catch (DbUpdateConcurrencyException)
         {
+            db.ClearChangeTracker();
             return new(default, KanjiError.PreconditionFailed, "Concurrent modification detected.");
         }
 
@@ -293,6 +297,62 @@ public sealed class AdminKanjiService(
         }
         catch (DbUpdateConcurrencyException)
         {
+            db.ClearChangeTracker();
+            return new(default, KanjiError.PreconditionFailed, "Concurrent modification detected.");
+        }
+
+        return new(await GetDetailAsync(id, ct));
+    }
+
+    public async Task<KanjiResult<KanjiAdminDetailDto>> ReturnToDraftAsync(
+        int id,
+        byte[] expectedVersion,
+        string? reason,
+        CancellationToken ct)
+    {
+        var normalizedReason = NormalizeText(reason);
+        if (normalizedReason is { Length: > 500 })
+        {
+            return new(default, KanjiError.Invalid, "Reason cannot exceed 500 characters.");
+        }
+
+        var k = await db.Kanji.FirstOrDefaultAsync(x => x.Id == id, ct);
+        if (k is null)
+        {
+            return new(default, KanjiError.NotFound);
+        }
+
+        if (!k.RowVersion.AsSpan().SequenceEqual(expectedVersion))
+        {
+            return new(default, KanjiError.PreconditionFailed, "RowVersion mismatch.");
+        }
+
+        var nowUtc = _clock.GetUtcNow().UtcDateTime;
+        db.SetOriginalRowVersion(k, expectedVersion);
+
+        try
+        {
+            k.ReturnToDraft(currentUser.UserId, nowUtc);
+        }
+        catch (DomainException ex)
+        {
+            return MapDomainException(ex);
+        }
+
+        db.MarkAsModified(k);
+        AddAuditLog(
+            "RETURN_DRAFT_KANJI",
+            k.Id,
+            new { k.Character, status = k.Status.ToString(), reason = normalizedReason },
+            nowUtc);
+
+        try
+        {
+            await db.SaveChangesAsync(ct);
+        }
+        catch (DbUpdateConcurrencyException)
+        {
+            db.ClearChangeTracker();
             return new(default, KanjiError.PreconditionFailed, "Concurrent modification detected.");
         }
 
@@ -337,6 +397,7 @@ public sealed class AdminKanjiService(
         }
         catch (DbUpdateConcurrencyException)
         {
+            db.ClearChangeTracker();
             return new(default, KanjiError.PreconditionFailed, "Concurrent modification detected.");
         }
 
@@ -369,6 +430,7 @@ public sealed class AdminKanjiService(
         }
         catch (DbUpdateConcurrencyException)
         {
+            db.ClearChangeTracker();
             return new(default, KanjiError.PreconditionFailed, "Concurrent modification detected.");
         }
 

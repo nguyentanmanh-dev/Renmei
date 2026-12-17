@@ -67,6 +67,47 @@ public sealed class KanjiDomainTests
         Assert.Equal(KanjiStatus.Published, k.Status);
         Assert.Equal(reviewerId, k.ReviewedBy);
         Assert.Equal(FixedNow.AddMinutes(10), k.PublishedAt);
+        Assert.Equal(1, k.Version);
+    }
+
+    [Fact]
+    [Trait("Requirement", "FR-010")]
+    public void Workflow_rejects_skipping_InReview_and_supports_ReturnToDraft_before_Publish()
+    {
+        var editorId = Guid.NewGuid();
+        var adminId = Guid.NewGuid();
+        var k = new Kanji("語", 5, 1, editorId, FixedNow);
+        k.ReplaceReadings([new KanjiReading(0, ReadingType.On, "ゴ", "go")]);
+        k.ReplaceMeanings([new KanjiMeaning(0, MeaningType.HanViet, "ngữ")]);
+
+        // Không được nhảy cóc Draft -> Published hoặc gọi ReturnToDraft khi đang ở Draft
+        var skipEx = Assert.Throws<DomainException>(() => k.Publish(adminId, FixedNow.AddMinutes(1)));
+        Assert.Equal("kanji-invalid-status-transition", skipEx.Code);
+
+        var draftReturnEx = Assert.Throws<DomainException>(() => k.ReturnToDraft(adminId, FixedNow.AddMinutes(1)));
+        Assert.Equal("kanji-invalid-status-transition", draftReturnEx.Code);
+
+        // Draft -> InReview
+        k.SubmitForReview(editorId, FixedNow.AddMinutes(2));
+        Assert.Equal(KanjiStatus.InReview, k.Status);
+
+        // Đang InReview không thể SubmitForReview lần nữa
+        var dupSubmitEx = Assert.Throws<DomainException>(() => k.SubmitForReview(editorId, FixedNow.AddMinutes(3)));
+        Assert.Equal("kanji-invalid-status-transition", dupSubmitEx.Code);
+
+        // InReview -> Draft (trả bài yêu cầu chỉnh sửa) -> InReview -> Published
+        k.ReturnToDraft(adminId, FixedNow.AddMinutes(4));
+        Assert.Equal(KanjiStatus.Draft, k.Status);
+        Assert.Equal(adminId, k.ReviewedBy);
+
+        k.SubmitForReview(editorId, FixedNow.AddMinutes(5));
+        k.Publish(adminId, FixedNow.AddMinutes(6));
+        Assert.Equal(KanjiStatus.Published, k.Status);
+        Assert.Equal(1, k.Version);
+
+        // Đã Published không thể Publish lại hoặc trả về Draft
+        Assert.Throws<DomainException>(() => k.Publish(adminId, FixedNow.AddMinutes(7)));
+        Assert.Throws<DomainException>(() => k.ReturnToDraft(adminId, FixedNow.AddMinutes(7)));
     }
 
     [Fact]
