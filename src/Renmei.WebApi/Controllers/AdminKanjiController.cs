@@ -1,5 +1,6 @@
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.Mvc.ModelBinding;
 using Renmei.Application.Common;
 using Renmei.Application.Features.KanjiAdmin;
 using Renmei.WebApi.Common;
@@ -99,6 +100,33 @@ public sealed class AdminKanjiController(IAdminKanjiService service) : Controlle
         }
 
         var res = await service.SubmitReviewAsync(id, version, ct);
+        if (!res.IsSuccess)
+        {
+            return MapError(res);
+        }
+
+        Response.Headers.ETag = ETagHelper.ToETag(res.Value!.RowVersion);
+        return Ok(res.Value);
+    }
+
+    [HttpPost("{id:int}/return-draft", Name = "adminReturnDraftKanji")]
+    [ProducesResponseType<KanjiAdminDetailDto>(StatusCodes.Status200OK)]
+    [ProducesResponseType(StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(StatusCodes.Status404NotFound)]
+    [ProducesResponseType(StatusCodes.Status409Conflict)]
+    [ProducesResponseType(StatusCodes.Status412PreconditionFailed)]
+    [ProducesResponseType(StatusCodes.Status428PreconditionRequired)]
+    public async Task<ActionResult<KanjiAdminDetailDto>> ReturnToDraft(
+        int id,
+        [FromBody(EmptyBodyBehavior = EmptyBodyBehavior.Allow)] ReturnDraftKanjiRequest? body = null,
+        CancellationToken ct = default)
+    {
+        if (!TryExtractIfMatch(out var version, out var problem))
+        {
+            return problem!;
+        }
+
+        var res = await service.ReturnToDraftAsync(id, version, body?.Reason, ct);
         if (!res.IsSuccess)
         {
             return MapError(res);

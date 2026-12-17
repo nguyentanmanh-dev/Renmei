@@ -70,6 +70,9 @@ public sealed record SaveKanjiRequest(
     IReadOnlyList<SaveMeaningRequest>? Meanings,
     IReadOnlyList<SaveExampleWordRequest>? ExampleWords);
 
+public sealed record ReturnDraftKanjiRequest(
+    [StringLength(500)] string? Reason = null);
+
 public sealed record AdminKanjiSummaryDto(
     int Id,
     string Character,
@@ -101,7 +104,10 @@ public sealed record KanjiAdminDetailDto(
     IReadOnlyList<ReadingDto> Readings,
     IReadOnlyList<MeaningDto> Meanings,
     IReadOnlyList<ExampleWordDto> ExampleWords,
-    [property: JsonIgnore] byte[] RowVersion);
+    [property: JsonIgnore] byte[] RowVersion,
+    Guid? UpdatedBy = null,
+    Guid? ReviewedBy = null,
+    DateTime? ReviewedAt = null);
 
 public sealed record KanjiRevisionDto(
     Guid Id,

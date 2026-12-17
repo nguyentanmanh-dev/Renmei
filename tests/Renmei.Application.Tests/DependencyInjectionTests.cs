@@ -66,6 +66,7 @@ public sealed class DependencyInjectionTests
         Assert.NotNull(sp.GetRequiredService<IValidator<RefreshRequest>>());
         Assert.NotNull(sp.GetRequiredService<IValidator<ListKanjiRequest>>());
         Assert.NotNull(sp.GetRequiredService<IValidator<ListAdminKanjiRequest>>());
+        Assert.NotNull(sp.GetRequiredService<IValidator<ReturnDraftKanjiRequest>>());
         Assert.NotNull(sp.GetRequiredService<IValidator<SaveKanjiRequest>>());
         Assert.NotNull(sp.GetRequiredService<IValidator<ListAdminUsersRequest>>());
         Assert.NotNull(sp.GetRequiredService<IValidator<UpdateUserRolesRequest>>());

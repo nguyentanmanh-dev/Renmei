@@ -27,6 +27,17 @@ public sealed class ListAdminKanjiRequestValidator : AbstractValidator<ListAdmin
     }
 }
 
+public sealed class ReturnDraftKanjiRequestValidator : AbstractValidator<ReturnDraftKanjiRequest>
+{
+    public ReturnDraftKanjiRequestValidator()
+    {
+        RuleFor(x => x.Reason)
+            .Must(r => r!.Trim().Length <= 500)
+            .When(x => !string.IsNullOrWhiteSpace(x.Reason))
+            .WithMessage("Reason cannot exceed 500 characters.");
+    }
+}
+
 public sealed class SaveReadingRequestValidator : AbstractValidator<SaveReadingRequest>
 {
     public SaveReadingRequestValidator()

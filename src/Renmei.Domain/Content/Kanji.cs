@@ -1,5 +1,6 @@
 using Renmei.Domain.Enums;
 using Renmei.Domain.Exceptions;
+using Renmei.Domain.Learning;
 
 namespace Renmei.Domain.Content;
 
@@ -21,7 +22,7 @@ public class Kanji
         SourceId = sourceId;
         CreatedBy = createdBy;
         UpdatedBy = createdBy;
-        CreatedAt = nowUtc;
+        CreatedAt = StudyDateResolver.NormalizeToUtc(nowUtc);
         Version = 1;
         Status = KanjiStatus.Draft;
     }
@@ -86,7 +87,7 @@ public class Kanji
         AudioUrl = audioUrl;
         SourceId = sourceId;
         UpdatedBy = by;
-        UpdatedAt = nowUtc ?? DateTime.UtcNow;
+        UpdatedAt = StudyDateResolver.NormalizeToUtc(nowUtc ?? DateTime.UtcNow);
 
         if (Status == KanjiStatus.Published)
         {
@@ -121,16 +122,29 @@ public class Kanji
                 $"Kanji in status {Status} cannot be submitted for review; must be Draft.");
         }
 
-        if (_readings.Count == 0 || _meanings.Count == 0)
-        {
-            throw new DomainException(
-                "kanji-incomplete-content",
-                "Kanji must have at least one reading and one meaning before submitting for review.");
-        }
+        EnsureReadyForReviewOrPublish("submitting for review");
 
+        var normalizedUtc = StudyDateResolver.NormalizeToUtc(nowUtc);
         Status = KanjiStatus.InReview;
         UpdatedBy = by;
-        UpdatedAt = nowUtc;
+        UpdatedAt = normalizedUtc;
+    }
+
+    public void ReturnToDraft(Guid? by, DateTime nowUtc)
+    {
+        if (Status != KanjiStatus.InReview)
+        {
+            throw new DomainException(
+                "kanji-invalid-status-transition",
+                $"Kanji in status {Status} cannot be returned to Draft; must be InReview.");
+        }
+
+        var normalizedUtc = StudyDateResolver.NormalizeToUtc(nowUtc);
+        Status = KanjiStatus.Draft;
+        ReviewedBy = by;
+        ReviewedAt = normalizedUtc;
+        UpdatedBy = by;
+        UpdatedAt = normalizedUtc;
     }
 
     public void Publish(Guid? by, DateTime nowUtc)
@@ -142,19 +156,15 @@ public class Kanji
                 $"Kanji in status {Status} cannot be published; must be InReview.");
         }
 
-        if (_readings.Count == 0 || _meanings.Count == 0)
-        {
-            throw new DomainException(
-                "kanji-incomplete-content",
-                "Kanji must have at least one reading and one meaning before publishing.");
-        }
+        EnsureReadyForReviewOrPublish("publishing");
 
+        var normalizedUtc = StudyDateResolver.NormalizeToUtc(nowUtc);
         Status = KanjiStatus.Published;
         ReviewedBy = by;
-        ReviewedAt = nowUtc;
-        PublishedAt = nowUtc;
+        ReviewedAt = normalizedUtc;
+        PublishedAt = normalizedUtc;
         UpdatedBy = by;
-        UpdatedAt = nowUtc;
+        UpdatedAt = normalizedUtc;
     }
 
     public void Archive(Guid? by, DateTime? nowUtc = null)
@@ -166,6 +176,16 @@ public class Kanji
 
         Status = KanjiStatus.Archived;
         UpdatedBy = by;
-        UpdatedAt = nowUtc ?? DateTime.UtcNow;
+        UpdatedAt = StudyDateResolver.NormalizeToUtc(nowUtc ?? DateTime.UtcNow);
+    }
+
+    private void EnsureReadyForReviewOrPublish(string operationName)
+    {
+        if (_readings.Count == 0 || _meanings.Count == 0)
+        {
+            throw new DomainException(
+                "kanji-incomplete-content",
+                $"Kanji must have at least one reading and one meaning before {operationName}.");
+        }
     }
 }

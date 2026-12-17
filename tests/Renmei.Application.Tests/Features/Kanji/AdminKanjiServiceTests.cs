@@ -502,4 +502,101 @@ public sealed class AdminKanjiServiceTests
         Assert.Null(detail);
         Assert.Empty(list.Items);
     }
+
+    [Fact]
+    [Trait("Requirement", "FR-010")]
+    public async Task Workflow_Draft_InReview_Published_enforces_transition_order_completeness_and_creates_zero_revisions_prior_to_post_publish_edits()
+    {
+        var db = new TestDb();
+        await SeedDefaultSourceAsync(db);
+
+        int id;
+        byte[] version = [2, 4, 6, 8, 10, 12, 14, 16];
+
+        // 1. Tạo bản nháp chưa có Readings/Meanings -> vẫn cho lưu Draft nhưng chặn SubmitReview với IncompleteContent
+        await using (var createCtx = db.NewContext())
+        {
+            var draftOnlyReq = SampleRequest("山", mnemonic: "Ngọn núi ba đỉnh") with
+            {
+                Readings = [],
+                Meanings = []
+            };
+            var created = await new AdminKanjiService(createCtx, new StubCurrentUser())
+                .CreateAsync(draftOnlyReq, CancellationToken.None);
+            Assert.True(created.IsSuccess);
+            Assert.Equal(KanjiStatus.Draft, created.Value!.Status);
+            id = created.Value.Id;
+        }
+
+        await using (var vCtx = db.NewContext())
+        {
+            var entity = await vCtx.Kanji.SingleAsync(k => k.Id == id);
+            entity.SetRowVersion(version);
+            await vCtx.SaveChangesAsync();
+        }
+
+        // Nhảy cóc Draft -> Publish bị từ chối InvalidStatusTransition
+        await using (var skipCtx = db.NewContext())
+        {
+            var skipRes = await new AdminKanjiService(skipCtx, new StubCurrentUser())
+                .PublishAsync(id, version, CancellationToken.None);
+            Assert.Equal(KanjiError.InvalidStatusTransition, skipRes.Error);
+        }
+
+        // Gửi duyệt khi thiếu Readings/Meanings bị từ chối IncompleteContent
+        await using (var incompleteCtx = db.NewContext())
+        {
+            var incRes = await new AdminKanjiService(incompleteCtx, new StubCurrentUser())
+                .SubmitReviewAsync(id, version, CancellationToken.None);
+            Assert.Equal(KanjiError.IncompleteContent, incRes.Error);
+        }
+
+        // 2. Bổ sung đủ Readings/Meanings ở Draft -> SubmitReview (InReview) -> ReturnToDraft (Draft) -> SubmitReview -> Publish
+        await using (var fillCtx = db.NewContext())
+        {
+            var fillRes = await new AdminKanjiService(fillCtx, new StubCurrentUser())
+                .UpdateAsync(id, version, SampleRequest("山", mnemonic: "Ngọn núi ba đỉnh hoàn chỉnh"), CancellationToken.None);
+            Assert.True(fillRes.IsSuccess);
+            Assert.Equal(KanjiStatus.Draft, fillRes.Value!.Status);
+        }
+
+        await using (var submit1Ctx = db.NewContext())
+        {
+            var s1 = await new AdminKanjiService(submit1Ctx, new StubCurrentUser())
+                .SubmitReviewAsync(id, version, CancellationToken.None);
+            Assert.True(s1.IsSuccess);
+            Assert.Equal(KanjiStatus.InReview, s1.Value!.Status);
+        }
+
+        await using (var returnCtx = db.NewContext())
+        {
+            var ret = await new AdminKanjiService(returnCtx, new StubCurrentUser())
+                .ReturnToDraftAsync(id, version, "Cần kiểm tra lại ví dụ câu", CancellationToken.None);
+            Assert.True(ret.IsSuccess);
+            Assert.Equal(KanjiStatus.Draft, ret.Value!.Status);
+            Assert.Equal(StubCurrentUser.FixedUserId, ret.Value.ReviewedBy);
+        }
+
+        await using (var submit2Ctx = db.NewContext())
+        {
+            var s2 = await new AdminKanjiService(submit2Ctx, new StubCurrentUser())
+                .SubmitReviewAsync(id, version, CancellationToken.None);
+            Assert.True(s2.IsSuccess);
+            Assert.Equal(KanjiStatus.InReview, s2.Value!.Status);
+        }
+
+        await using (var publishCtx = db.NewContext())
+        {
+            var pub = await new AdminKanjiService(publishCtx, new StubCurrentUser())
+                .PublishAsync(id, version, CancellationToken.None);
+            Assert.True(pub.IsSuccess);
+            Assert.Equal(KanjiStatus.Published, pub.Value!.Status);
+            Assert.Equal(1, pub.Value.Version);
+            Assert.NotNull(pub.Value.PublishedAt);
+        }
+
+        // Suốt chu trình Draft -> InReview -> Published ban đầu chưa phát sinh bản ghi KanjiRevisions nào
+        await using var verifyCtx = db.NewContext();
+        Assert.Equal(0, await verifyCtx.KanjiRevisions.CountAsync(r => r.KanjiId == id));
+    }
 }
