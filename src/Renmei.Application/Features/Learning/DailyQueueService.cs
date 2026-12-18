@@ -163,6 +163,22 @@ public sealed class DailyQueueService(
                             overdueCount,
                             dueTodayReviewCount);
 
+                        var reconciledPendingNew = await ReconcileUntouchedNewCardsForTodayAsync(
+                            userId,
+                            effectiveLevel,
+                            todayStudyDate,
+                            user.DailyNewCardGoal,
+                            adjustedNewGoal,
+                            firstReviewedTodayCount,
+                            token);
+
+                        if (reconciledPendingNew.HasChanges)
+                        {
+                            hasChanges = true;
+                            pendingNewCount = reconciledPendingNew.RemainingPendingNewCount;
+                            introducedTodayCount = pendingNewCount + firstReviewedTodayCount;
+                        }
+
                         var remainingAutoQuota = Math.Max(0, adjustedNewGoal - introducedTodayCount);
 
                         if (remainingAutoQuota > 0)
@@ -405,7 +421,7 @@ public sealed class DailyQueueService(
                 KanjiProgressState.New))
             .ToDictionaryAsync(k => k.Id, ct);
 
-        var items = new List<QueueItemDto>(dueProgressList.Count);
+        var entriesWithProgress = new List<(QueueItemDto Dto, UserKanjiProgress Progress)>(dueProgressList.Count);
         foreach (var progress in dueProgressList)
         {
             if (!kanjiDetailsById.TryGetValue(progress.KanjiId, out var detail))
@@ -414,26 +430,31 @@ public sealed class DailyQueueService(
             }
 
             var kind = ClassifyQueueItemKind(progress, todayStudyDate);
-            items.Add(new QueueItemDto(
+            var dto = new QueueItemDto(
                 KanjiId: progress.KanjiId,
                 Kind: kind,
                 DueDate: progress.DueDate!.Value,
-                Kanji: detail with { State = progress.State }));
+                Kanji: detail with { State = progress.State });
+
+            entriesWithProgress.Add((dto, progress));
         }
 
         // Thứ tự ưu tiên chuẩn FR-004 AC-03: Chữ quên hoặc quá hạn (Overdue) -> Ôn đúng hạn (Review) -> Chữ mới (New)
-        var orderedItems = items
-            .OrderBy(i => i.Kind switch
-            {
-                QueueItemKind.Overdue => 0,
-                QueueItemKind.Review => 1,
-                _ => 2
-            })
-            .ThenBy(i => i.Kind == QueueItemKind.New
-                ? (i.Kanji.JlptLevel == effectiveLevel ? 0 : 1)
-                : i.DueDate.DayNumber)
-            .ThenBy(i => i.Kind == QueueItemKind.New ? -i.Kanji.JlptLevel : 0)
-            .ThenBy(i => i.KanjiId)
+        var orderedItems = DailyQueuePolicy
+            .OrderByDailyPriority(
+                entriesWithProgress,
+                entry => new DailyQueueOrderingCandidate(
+                    KanjiId: entry.Dto.KanjiId,
+                    KanjiJlptLevel: entry.Dto.Kanji.JlptLevel,
+                    State: entry.Progress.State,
+                    DueDate: entry.Dto.DueDate,
+                    LastReviewedAt: entry.Progress.LastReviewedAt,
+                    IntervalDays: entry.Progress.IntervalDays,
+                    Repetitions: entry.Progress.Repetitions,
+                    LapseCount: entry.Progress.LapseCount),
+                todayStudyDate,
+                effectiveLevel)
+            .Select(entry => entry.Dto)
             .ToList();
 
         var newCardsCount = orderedItems.Count(i => i.Kind == QueueItemKind.New);
@@ -448,24 +469,103 @@ public sealed class DailyQueueService(
             Items: orderedItems);
     }
 
-    internal static QueueItemKind ClassifyQueueItemKind(UserKanjiProgress progress, DateOnly todayStudyDate)
+    private async Task<(bool HasChanges, int RemainingPendingNewCount)> ReconcileUntouchedNewCardsForTodayAsync(
+        Guid userId,
+        int effectiveLevel,
+        DateOnly todayStudyDate,
+        int dailyNewCardGoal,
+        int adjustedNewGoal,
+        int firstReviewedTodayCount,
+        CancellationToken ct)
     {
-        if (progress.State == KanjiProgressState.Learning
-            && progress.LastReviewedAt is null
-            && progress.Repetitions == 0
-            && progress.LapseCount == 0)
+        var untouchedCards = await db.UserKanjiProgress
+            .Where(p => p.UserId == userId
+                        && p.State == KanjiProgressState.Learning
+                        && p.LastReviewedAt == null
+                        && p.Repetitions == 0
+                        && p.LapseCount == 0
+                        && p.DueDate != null
+                        && p.DueDate <= todayStudyDate)
+            .ToListAsync(ct);
+
+        if (untouchedCards.Count == 0)
         {
-            return QueueItemKind.New;
+            return (false, 0);
         }
 
-        if (progress.DueDate!.Value < todayStudyDate
-            || (progress.State == KanjiProgressState.Learning && progress.LapseCount > 0 && progress.Repetitions == 0))
+        var untouchedKanjiIds = untouchedCards.Select(p => p.KanjiId).Distinct().ToList();
+        var kanjiLevels = await db.Kanji
+            .AsNoTracking()
+            .Where(k => untouchedKanjiIds.Contains(k.Id) && k.Status == KanjiStatus.Published)
+            .ToDictionaryAsync(k => k.Id, k => k.JlptLevel, ct);
+
+        var maxByDailyGoal = Math.Max(0, dailyNewCardGoal - firstReviewedTodayCount);
+        var maxByAdjustedGoal = Math.Max(0, adjustedNewGoal - firstReviewedTodayCount);
+
+        var orderedTodayUntouched = untouchedCards
+            .Where(p => p.DueDate == todayStudyDate && kanjiLevels.ContainsKey(p.KanjiId))
+            .OrderBy(p => kanjiLevels[p.KanjiId] == effectiveLevel ? 0 : 1)
+            .ThenByDescending(p => kanjiLevels[p.KanjiId])
+            .ThenBy(p => p.KanjiId)
+            .ToList();
+
+        var orderedCarryOverUntouched = untouchedCards
+            .Where(p => p.DueDate < todayStudyDate && kanjiLevels.ContainsKey(p.KanjiId))
+            .OrderBy(p => kanjiLevels[p.KanjiId] == effectiveLevel ? 0 : 1)
+            .ThenByDescending(p => kanjiLevels[p.KanjiId])
+            .ThenBy(p => p.KanjiId)
+            .ToList();
+
+        var keptIds = new HashSet<int>();
+        foreach (var card in orderedTodayUntouched.Take(maxByDailyGoal))
         {
-            return QueueItemKind.Overdue;
+            keptIds.Add(card.KanjiId);
         }
 
-        return QueueItemKind.Review;
+        var remainingCarryOverAllowance = Math.Max(0, maxByAdjustedGoal - keptIds.Count);
+        var hasChanges = false;
+
+        foreach (var card in orderedCarryOverUntouched.Take(remainingCarryOverAllowance))
+        {
+            keptIds.Add(card.KanjiId);
+            card.RealignUntouchedNewCardDueDate(todayStudyDate);
+            hasChanges = true;
+        }
+
+        var excessCards = untouchedCards
+            .Where(p => !keptIds.Contains(p.KanjiId))
+            .ToList();
+
+        if (excessCards.Count > 0)
+        {
+            var reviewedEverIds = await db.ReviewLogs
+                .AsNoTracking()
+                .Where(r => r.UserId == userId && excessCards.Select(e => e.KanjiId).Contains(r.KanjiId))
+                .Select(r => r.KanjiId)
+                .Distinct()
+                .ToListAsync(ct);
+
+            var removable = excessCards
+                .Where(p => !reviewedEverIds.Contains(p.KanjiId))
+                .ToList();
+
+            if (removable.Count > 0)
+            {
+                db.UserKanjiProgress.RemoveRange(removable);
+                hasChanges = true;
+            }
+        }
+
+        return (hasChanges, keptIds.Count);
     }
+
+    internal static QueueItemKind ClassifyQueueItemKind(UserKanjiProgress progress, DateOnly todayStudyDate)
+        => DailyQueuePolicy.ClassifyCard(progress, todayStudyDate) switch
+        {
+            DailyQueuePriorityGroup.New => QueueItemKind.New,
+            DailyQueuePriorityGroup.Overdue => QueueItemKind.Overdue,
+            _ => QueueItemKind.Review
+        };
 
     private static bool IsUniqueConstraintViolation(DbUpdateException ex)
     {

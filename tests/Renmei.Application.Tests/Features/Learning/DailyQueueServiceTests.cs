@@ -442,4 +442,156 @@ public sealed class DailyQueueServiceTests
             Assert.Equal(23, dbRecord.CompletedCount);
         }
     }
+
+    /// <summary>
+    /// Kiểm chứng đầy đủ tiêu chí FR-004 AC-03 khi bước sang ngày mới:
+    /// 1. Quét toàn bộ chữ bị "Quên" từ hôm trước + chữ quá hạn từ ngày cũ lên đầu (Overdue, sắp xếp quá hạn lâu nhất trước).
+    /// 2. Tiếp theo là toàn bộ bài ôn đúng hạn hôm nay (Review, ưu tiên Interval ngắn trước Interval dài).
+    /// 3. Cuối cùng là các chữ Kanji mới theo đúng hạn mức mục tiêu ngày (DailyNewCardGoal), loại bỏ thẻ hẹn trong tương lai.
+    /// 4. Nếu người dùng giảm DailyNewCardGoal khi còn thẻ mới tồn từ hôm trước, tự động thu hồi phần dư chưa học để không vượt mục tiêu ngày mới.
+    /// </summary>
+    [Fact]
+    [Trait("Requirement", "FR-004")]
+    public async Task NewDayRollover_AC03_prioritizes_all_Forgotten_and_Overdue_then_DueToday_Reviews_then_New_cards_capped_by_DailyGoal()
+    {
+        var day0 = new DateOnly(2026, 12, 17);
+        var day1 = new DateOnly(2026, 12, 18);
+        var clock = new MutableTimeProvider(new DateTimeOffset(2026, 12, 17, 14, 0, 0, TimeSpan.Zero));
+
+        var db = new TestDb();
+        Guid userId;
+        int kOverdueOldId, kForgottenYesterdayId, kDueTodayShortId, kDueTodayLongId, kFutureId;
+        int kCarryNew1Id, kCarryNew2Id, kPoolNew3Id, kPoolNew4Id;
+
+        await using (var seed = db.NewContext())
+        {
+            var user = new User("ac03-rollover@renmei.vn", "hash", "Học Viên AC03", "UTC", clock.CurrentUtcNow.UtcDateTime, dailyNewCardGoal: 3);
+            user.AddRole(RoleIds.User);
+
+            var kOverdueOld = KanjiBuilder.Create("旧", level: 5, status: KanjiStatus.Published, hanViet: "cựu");
+            var kForgottenYesterday = KanjiBuilder.Create("忘", level: 5, status: KanjiStatus.Published, hanViet: "vong");
+            var kDueTodayShort = KanjiBuilder.Create("今", level: 5, status: KanjiStatus.Published, hanViet: "kim");
+            var kDueTodayLong = KanjiBuilder.Create("久", level: 5, status: KanjiStatus.Published, hanViet: "cửu");
+            var kFuture = KanjiBuilder.Create("来", level: 5, status: KanjiStatus.Published, hanViet: "lai");
+            var kCarryNew1 = KanjiBuilder.Create("一", level: 5, status: KanjiStatus.Published, hanViet: "nhất");
+            var kCarryNew2 = KanjiBuilder.Create("二", level: 5, status: KanjiStatus.Published, hanViet: "nhị");
+            var kPoolNew3 = KanjiBuilder.Create("三", level: 5, status: KanjiStatus.Published, hanViet: "tam");
+            var kPoolNew4 = KanjiBuilder.Create("四", level: 5, status: KanjiStatus.Published, hanViet: "tứ");
+
+            seed.Users.Add(user);
+            seed.Kanji.AddRange(kOverdueOld, kForgottenYesterday, kDueTodayShort, kDueTodayLong, kFuture, kCarryNew1, kCarryNew2, kPoolNew3, kPoolNew4);
+            await seed.SaveChangesAsync();
+
+            // 1. Thẻ quá hạn từ 14/12 (DueDate = 15/12 < 18/12)
+            var pOverdueOld = new UserKanjiProgress(user.Id, kOverdueOld.Id);
+            var logOverdue = pOverdueOld.RecordReview(Guid.NewGuid(), ReviewQuality.ButtonGood, 800, new DateOnly(2026, 12, 14), new DateTime(2026, 12, 14, 9, 0, 0, DateTimeKind.Utc));
+
+            // 2. Thẻ bị bấm "Quên" vào hôm qua 17/12 chưa kịp ôn lại (DueDate = 17/12 < 18/12, LapseCount = 1)
+            var pForgotten = new UserKanjiProgress(user.Id, kForgottenYesterday.Id);
+            var logForgot = pForgotten.RecordReview(Guid.NewGuid(), ReviewQuality.ButtonForgot, 1600, day0, new DateTime(2026, 12, 17, 13, 0, 0, DateTimeKind.Utc));
+
+            // 3. Thẻ ôn đúng hạn hôm nay 18/12 với Interval = 1 ngày (ôn lần 1 vào 17/12)
+            var pDueShort = new UserKanjiProgress(user.Id, kDueTodayShort.Id);
+            var logShort = pDueShort.RecordReview(Guid.NewGuid(), ReviewQuality.ButtonGood, 850, day0, new DateTime(2026, 12, 17, 10, 0, 0, DateTimeKind.Utc));
+
+            // 4. Thẻ ôn đúng hạn hôm nay 18/12 với Interval = 6 ngày (ôn lần 1 vào 11/12, lần 2 vào 12/12 -> DueDate = 18/12)
+            var pDueLong = new UserKanjiProgress(user.Id, kDueTodayLong.Id);
+            var logLong1 = pDueLong.RecordReview(Guid.NewGuid(), ReviewQuality.ButtonGood, 800, new DateOnly(2026, 12, 11), new DateTime(2026, 12, 11, 9, 0, 0, DateTimeKind.Utc));
+            var logLong2 = pDueLong.RecordReview(Guid.NewGuid(), ReviewQuality.ButtonGood, 800, new DateOnly(2026, 12, 12), new DateTime(2026, 12, 12, 9, 0, 0, DateTimeKind.Utc));
+
+            // 5. Thẻ hẹn trong tương lai (ôn lần 2 vào 17/12 -> DueDate = 23/12 > 18/12 -> không được nạp vào hôm nay)
+            var pFuture = new UserKanjiProgress(user.Id, kFuture.Id);
+            var logFut1 = pFuture.RecordReview(Guid.NewGuid(), ReviewQuality.ButtonGood, 800, new DateOnly(2026, 12, 16), new DateTime(2026, 12, 16, 9, 0, 0, DateTimeKind.Utc));
+            var logFut2 = pFuture.RecordReview(Guid.NewGuid(), ReviewQuality.ButtonGood, 800, day0, new DateTime(2026, 12, 17, 11, 0, 0, DateTimeKind.Utc));
+
+            // 6. Hai thẻ mới mở từ hôm qua 17/12 nhưng học viên chưa học (LastReviewedAt == null)
+            var pCarry1 = new UserKanjiProgress(user.Id, kCarryNew1.Id);
+            pCarry1.StartLearning(day0);
+            var pCarry2 = new UserKanjiProgress(user.Id, kCarryNew2.Id);
+            pCarry2.StartLearning(day0);
+
+            seed.UserKanjiProgress.AddRange(pOverdueOld, pForgotten, pDueShort, pDueLong, pFuture, pCarry1, pCarry2);
+            seed.ReviewLogs.AddRange(logOverdue, logForgot, logShort, logLong1, logLong2, logFut1, logFut2);
+            await seed.SaveChangesAsync();
+
+            userId = user.Id;
+            kOverdueOldId = kOverdueOld.Id;
+            kForgottenYesterdayId = kForgottenYesterday.Id;
+            kDueTodayShortId = kDueTodayShort.Id;
+            kDueTodayLongId = kDueTodayLong.Id;
+            kFutureId = kFuture.Id;
+            kCarryNew1Id = kCarryNew1.Id;
+            kCarryNew2Id = kCarryNew2.Id;
+            kPoolNew3Id = kPoolNew3.Id;
+            kPoolNew4Id = kPoolNew4.Id;
+        }
+
+        // Bước sang ngày mới 18/12 (08:00 UTC)
+        clock.CurrentUtcNow = new DateTimeOffset(2026, 12, 18, 8, 0, 0, TimeSpan.Zero);
+        var currentUser = new ConfigurableCurrentUser(userId);
+
+        await using (var day1Ctx = db.NewContext())
+        {
+            var sut = new DailyQueueService(day1Ctx, currentUser, new CapturingLogger<DailyQueueService>(), clock);
+            var queueRes = await sut.GetTodayQueueAsync(CancellationToken.None);
+
+            Assert.True(queueRes.IsSuccess);
+            var queue = queueRes.Value!;
+
+            Assert.Equal(day1, queue.Date);
+            Assert.Equal(3, queue.DailyGoal);
+            Assert.Equal(4, queue.ReviewCardsCount); // 2 Overdue + 2 DueToday Review
+            Assert.Equal(3, queue.NewCardsCount);    // 2 thẻ tồn chưa học + 1 thẻ nạp bù = đúng 3 theo mục tiêu ngày (không lấy kPoolNew4Id!)
+            Assert.Equal(0, queue.CompletedToday);
+
+            Assert.Equal(
+                [
+                    QueueItemKind.Overdue,
+                    QueueItemKind.Overdue,
+                    QueueItemKind.Review,
+                    QueueItemKind.Review,
+                    QueueItemKind.New,
+                    QueueItemKind.New,
+                    QueueItemKind.New
+                ],
+                queue.Items.Select(i => i.Kind));
+
+            Assert.Equal(
+                [
+                    kOverdueOldId,
+                    kForgottenYesterdayId,
+                    kDueTodayShortId,
+                    kDueTodayLongId,
+                    kCarryNew1Id,
+                    kCarryNew2Id,
+                    kPoolNew3Id
+                ],
+                queue.Items.Select(i => i.KanjiId));
+
+            Assert.DoesNotContain(queue.Items, i => i.KanjiId == kFutureId || i.KanjiId == kPoolNew4Id);
+            Assert.All(queue.Items.Where(i => i.Kind == QueueItemKind.New), i => Assert.Equal(day1, i.DueDate));
+        }
+
+        // Người dùng hạ mục tiêu ngày từ 3 xuống 1 -> gọi lại GetTodayQueueAsync chỉ giữ đúng 1 thẻ mới theo mục tiêu đã hạ!
+        await using (var lowerGoalCtx = db.NewContext())
+        {
+            var trackedUser = await lowerGoalCtx.Users.SingleAsync(u => u.Id == userId);
+            trackedUser.SetDailyNewCardGoal(1);
+            await lowerGoalCtx.SaveChangesAsync();
+        }
+
+        await using (var trimmedCtx = db.NewContext())
+        {
+            var sut = new DailyQueueService(trimmedCtx, currentUser, new CapturingLogger<DailyQueueService>(), clock);
+            var trimmed = await sut.GetTodayQueueAsync(CancellationToken.None);
+
+            Assert.True(trimmed.IsSuccess);
+            Assert.Equal(1, trimmed.Value!.DailyGoal);
+            Assert.Equal(4, trimmed.Value.ReviewCardsCount);
+            Assert.Equal(1, trimmed.Value.NewCardsCount);
+            Assert.Equal(
+                [kOverdueOldId, kForgottenYesterdayId, kDueTodayShortId, kDueTodayLongId, kCarryNew1Id],
+                trimmed.Value.Items.Select(i => i.KanjiId));
+        }
+    }
 }
