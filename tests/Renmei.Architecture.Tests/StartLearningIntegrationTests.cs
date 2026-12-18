@@ -415,4 +415,74 @@ public sealed class StartLearningIntegrationTests
         var badObj = Assert.IsType<ObjectResult>((await queueController.GetTodayQueue(CancellationToken.None)).Result);
         Assert.Equal(StatusCodes.Status400BadRequest, badObj.StatusCode);
     }
+
+    /// <summary>
+    /// Kiểm thử tích hợp HTTP xuyên suốt nhiều ngày cho FR-004 AC-03:
+    /// Sang ngày mới, GET /api/v1/queue/today trả về đúng thứ tự ưu tiên:
+    /// Toàn bộ chữ quá hạn / bị bấm "Quên" từ ngày cũ (Overdue) -> Bài ôn đúng hạn hôm nay (Review) -> Chữ mới theo đúng mục tiêu ngày (New).
+    /// </summary>
+    [Fact]
+    [Trait("Requirement", "FR-004")]
+    public async Task GetQueueToday_on_new_day_rollover_orders_Overdue_and_Forgotten_before_DueToday_Reviews_before_DailyGoal_New_cards_over_HTTP()
+    {
+        var clock = new MutableTimeProvider(new DateTimeOffset(2026, 12, 16, 9, 0, 0, TimeSpan.Zero));
+        await using var host = await TestWebApiHost.StartAsync(clock: clock);
+
+        var learner = await host.SeedUserWithTimeZoneAsync("ac03-http@renmei.vn", "StrongPassword#2026", "UTC", RoleIds.User);
+        await ConfigureLearnerLevelAndGoalAsync(host, learner.Id, currentLevel: 5, dailyNewCardGoal: 2);
+
+        var k1 = await SeedKanjiWithMediaAsync(host, "一", level: 5, hanViet: "nhất");
+        var k2 = await SeedKanjiWithMediaAsync(host, "二", level: 5, hanViet: "nhị");
+        var k3 = await SeedKanjiWithMediaAsync(host, "三", level: 5, hanViet: "tam");
+        var k4 = await SeedKanjiWithMediaAsync(host, "四", level: 5, hanViet: "tứ");
+        var k5 = await SeedKanjiWithMediaAsync(host, "五", level: 5, hanViet: "ngũ");
+        var k6 = await SeedKanjiWithMediaAsync(host, "六", level: 5, hanViet: "lục");
+
+        var wallNow = DateTime.UtcNow;
+        var token = host.CreateCustomAccessToken(learner.Id, wallNow.AddMinutes(-1), wallNow.AddHours(1), RoleNames.User);
+
+        // Ngày 16/12: Học viên ôn k1 (Nhớ -> hẹn 17/12, nếu bỏ lỡ 17/12 sang 18/12 sẽ thành quá hạn!)
+        using var r1 = await host.Client.SendAsync(TestWebApiHost.WithBearer(
+            HttpMethod.Post,
+            "/api/v1/reviews",
+            token,
+            JsonContent.Create(new ReviewRequest(Guid.NewGuid(), k1, ReviewQuality.ButtonGood, 800))));
+        Assert.Equal(HttpStatusCode.OK, r1.StatusCode);
+
+        // Ngày 17/12: Học viên KHÔNG ôn k1 (để k1 thành quá hạn ngày 17/12), bấm "Quên" cho k2 (tồn sang ngày mai) và bấm "Nhớ" cho k3 (hẹn đúng hạn ngày 18/12)
+        clock.CurrentUtcNow = new DateTimeOffset(2026, 12, 17, 10, 0, 0, TimeSpan.Zero);
+
+        using var r2Forgot = await host.Client.SendAsync(TestWebApiHost.WithBearer(
+            HttpMethod.Post,
+            "/api/v1/reviews",
+            token,
+            JsonContent.Create(new ReviewRequest(Guid.NewGuid(), k2, ReviewQuality.ButtonForgot, 1500))));
+        Assert.Equal(HttpStatusCode.OK, r2Forgot.StatusCode);
+
+        using var r3DueTomorrow = await host.Client.SendAsync(TestWebApiHost.WithBearer(
+            HttpMethod.Post,
+            "/api/v1/reviews",
+            token,
+            JsonContent.Create(new ReviewRequest(Guid.NewGuid(), k3, ReviewQuality.ButtonGood, 850))));
+        Assert.Equal(HttpStatusCode.OK, r3DueTomorrow.StatusCode);
+
+        // Bước sang ngày mới 18/12: học viên mở app gọi GET /api/v1/queue/today
+        clock.CurrentUtcNow = new DateTimeOffset(2026, 12, 18, 8, 30, 0, TimeSpan.Zero);
+        using var queueRes = await host.Client.SendAsync(TestWebApiHost.WithBearer(HttpMethod.Get, "/api/v1/queue/today", token));
+        Assert.Equal(HttpStatusCode.OK, queueRes.StatusCode);
+
+        var queue = await queueRes.Content.ReadFromJsonAsync<DailyQueueDto>(TestWebApiHost.JsonOptions);
+        Assert.NotNull(queue);
+        Assert.Equal(new DateOnly(2026, 12, 18), queue.Date);
+        Assert.Equal(2, queue.DailyGoal);
+        Assert.Equal(3, queue.ReviewCardsCount); // k1 (quá hạn) + k2 (quên từ hôm qua) + k3 (đúng hạn hôm nay)
+        Assert.Equal(2, queue.NewCardsCount);    // k4, k5 theo đúng hạn mức DailyNewCardGoal = 2 (k6 chưa được mở!)
+
+        Assert.Equal(
+            [QueueItemKind.Overdue, QueueItemKind.Overdue, QueueItemKind.Review, QueueItemKind.New, QueueItemKind.New],
+            queue.Items.Select(i => i.Kind));
+        // Cùng DueDate = 17/12 trong nhóm Overdue: k2 (bấm Quên, LapseCount = 1) được ưu tiên lên trước k1 (LapseCount = 0), tiếp theo là k3 (Review 18/12) và k4, k5 (New)
+        Assert.Equal([k2, k1, k3, k4, k5], queue.Items.Select(i => i.KanjiId));
+        Assert.DoesNotContain(queue.Items, i => i.KanjiId == k6);
+    }
 }
