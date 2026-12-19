@@ -2,8 +2,10 @@ using FluentValidation;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
 using Renmei.Application.Abstractions;
+using Renmei.Application.Features.Stats;
 using Renmei.Domain.Enums;
 using Renmei.Domain.Learning;
+using Renmei.Domain.Users;
 
 namespace Renmei.Application.Features.Learning;
 
@@ -137,7 +139,7 @@ public sealed class Sm2EngineService(
 
                     var seenInCurrentBatch = new HashSet<Guid>();
                     var newReviewCount = 0;
-                    var provisional = new List<(int KanjiId, KanjiProgressState State, int IntervalDays, double EaseFactor, DateOnly NextReviewDate, bool Duplicate)>(reviews.Count);
+                    var provisional = new List<(int KanjiId, KanjiProgressState State, int IntervalDays, double EaseFactor, DateOnly NextReviewDate, bool Duplicate, DateOnly? RecordedStudyDate)>(reviews.Count);
 
                     foreach (var item in reviews)
                     {
@@ -160,7 +162,8 @@ public sealed class Sm2EngineService(
                                     currentProgress.IntervalDays,
                                     currentProgress.EaseFactor,
                                     dueDate,
-                                    Duplicate: true));
+                                    Duplicate: true,
+                                    RecordedStudyDate: null));
                             }
                             else if (persistedLog is not null)
                             {
@@ -174,7 +177,8 @@ public sealed class Sm2EngineService(
                                     persistedLog.NewInterval,
                                     persistedLog.NewEase,
                                     dueDate,
-                                    Duplicate: true));
+                                    Duplicate: true,
+                                    RecordedStudyDate: null));
                             }
 
                             continue;
@@ -215,13 +219,43 @@ public sealed class Sm2EngineService(
                             progress.IntervalDays,
                             progress.EaseFactor,
                             progress.DueDate!.Value,
-                            Duplicate: false));
+                            Duplicate: false,
+                            RecordedStudyDate: studyDate));
                     }
+
+                    var userStreak = await db.UserStreaks
+                        .FirstOrDefaultAsync(s => s.UserId == userId, token);
+                    var increasedStudyDates = new HashSet<DateOnly>();
 
                     if (newReviewCount > 0)
                     {
+                        if (userStreak is null)
+                        {
+                            userStreak = new UserStreak(userId);
+                            db.UserStreaks.Add(userStreak);
+                        }
+
+                        var orderedNewStudyDates = provisional
+                            .Where(p => !p.Duplicate && p.RecordedStudyDate.HasValue)
+                            .Select(p => p.RecordedStudyDate!.Value)
+                            .Distinct()
+                            .OrderBy(d => d)
+                            .ToList();
+
+                        foreach (var recordedDate in orderedNewStudyDates)
+                        {
+                            var stepSnapshot = userStreak.RecordStudyActivity(recordedDate);
+                            if (stepSnapshot.StreakIncreasedNow)
+                            {
+                                increasedStudyDates.Add(recordedDate);
+                            }
+                        }
+
+                        userStreak.SyncNonPendingRollover(todayStudyDate);
                         await db.SaveChangesAsync(token);
                     }
+
+                    var effectiveStreak = (userStreak ?? new UserStreak(userId)).EvaluateAt(todayStudyDate);
 
                     var dueCards = await db.UserKanjiProgress
                         .AsNoTracking()
@@ -260,17 +294,27 @@ public sealed class Sm2EngineService(
                         }
                     }
 
+                    var emittedIncreaseDates = new HashSet<DateOnly>();
                     return (IReadOnlyList<ReviewResultDto>)provisional
-                        .Select(r => new ReviewResultDto(
-                            KanjiId: r.KanjiId,
-                            State: r.State,
-                            IntervalDays: r.IntervalDays,
-                            EaseFactor: r.EaseFactor,
-                            NextReviewDate: r.NextReviewDate,
-                            Duplicate: r.Duplicate,
-                            Streak: null,
-                            RemainingNew: remainingNew,
-                            RemainingReview: remainingReview))
+                        .Select(r =>
+                        {
+                            var increasedNow = !r.Duplicate
+                                               && effectiveStreak.CurrentStreak > 0
+                                               && r.RecordedStudyDate is { } recordedDate
+                                               && increasedStudyDates.Contains(recordedDate)
+                                               && emittedIncreaseDates.Add(recordedDate);
+
+                            return new ReviewResultDto(
+                                KanjiId: r.KanjiId,
+                                State: r.State,
+                                IntervalDays: r.IntervalDays,
+                                EaseFactor: r.EaseFactor,
+                                NextReviewDate: r.NextReviewDate,
+                                Duplicate: r.Duplicate,
+                                Streak: StreakService.ToDto(effectiveStreak, increasedNow),
+                                RemainingNew: remainingNew,
+                                RemainingReview: remainingReview);
+                        })
                         .ToList();
                 }, ct);
 
