@@ -12,6 +12,7 @@ using Renmei.Application.Features.KanjiAdmin;
 using Renmei.Application.Features.Learning;
 using Renmei.Application.Features.Placement;
 using Renmei.Application.Features.Profile;
+using Renmei.Application.Features.Stats;
 using Renmei.Application.Features.UserAdmin;
 using Renmei.Application.Tests.Support;
 using Renmei.Infrastructure.Auth;
@@ -58,6 +59,8 @@ public sealed class DependencyInjectionTests
         Assert.NotNull(sp.GetRequiredService<IDailyQueueService>());
         Assert.NotNull(sp.GetRequiredService<IPlacementService>());
         Assert.NotNull(sp.GetRequiredService<ISm2EngineService>());
+        Assert.NotNull(sp.GetRequiredService<IStatsService>());
+        Assert.NotNull(sp.GetRequiredService<IStreakService>());
         Assert.NotNull(sp.GetRequiredService<IUserProfileService>());
 
         Assert.NotNull(sp.GetRequiredService<IValidator<RegisterRequest>>());
