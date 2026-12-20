@@ -20,6 +20,9 @@ public class RawKanjiRecord
     public List<string> Onyomi { get; set; } = [];
     public List<string> Kunyomi { get; set; } = [];
     public List<string> Examples { get; set; } = [];
+    public string MnemonicImageUrl { get; set; } = string.Empty;
+    public string StrokeOrderAnimationUrl { get; set; } = string.Empty;
+    public string AudioUrl { get; set; } = string.Empty;
     public string SourceId { get; set; } = string.Empty;
     public string SourceRef { get; set; } = string.Empty;
 }

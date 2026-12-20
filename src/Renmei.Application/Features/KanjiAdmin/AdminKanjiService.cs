@@ -221,13 +221,11 @@ public sealed class AdminKanjiService(
         }
 
         var nowUtc = _clock.GetUtcNow().UtcDateTime;
-        db.SetOriginalRowVersion(k, expectedVersion);
+        var isAlreadyPublished = k.Status == KanjiStatus.Published;
+        var priorVersion = k.Version;
+        var snapshotJson = isAlreadyPublished ? BuildRevisionSnapshotJson(k) : null;
 
-        if (k.Status == KanjiStatus.Published)
-        {
-            var snapshotJson = BuildRevisionSnapshotJson(k);
-            db.KanjiRevisions.Add(new KanjiRevision(k.Id, k.Version, snapshotJson, currentUser.UserId, nowUtc));
-        }
+        db.SetOriginalRowVersion(k, expectedVersion);
 
         k.UpdateContent(
             request.JlptLevel,
@@ -242,6 +240,22 @@ public sealed class AdminKanjiService(
             nowUtc);
 
         ApplyChildren(k, request, sourceId.Value);
+
+        if (isAlreadyPublished)
+        {
+            try
+            {
+                k.EnsureReadyForPublish();
+            }
+            catch (DomainException ex)
+            {
+                db.ClearChangeTracker();
+                return MapDomainException(ex);
+            }
+
+            db.KanjiRevisions.Add(new KanjiRevision(k.Id, priorVersion, snapshotJson!, currentUser.UserId, nowUtc));
+        }
+
         db.MarkAsModified(k);
 
         AddAuditLog("UPDATE_KANJI", k.Id, new { k.Character, k.JlptLevel, k.Version, status = k.Status.ToString() }, nowUtc);

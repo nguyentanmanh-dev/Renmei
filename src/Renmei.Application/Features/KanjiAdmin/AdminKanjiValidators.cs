@@ -1,5 +1,6 @@
 using System.Text;
 using FluentValidation;
+using Renmei.Domain.Content;
 
 namespace Renmei.Application.Features.KanjiAdmin;
 
@@ -49,7 +50,9 @@ public sealed class SaveReadingRequestValidator : AbstractValidator<SaveReadingR
             .Cascade(CascadeMode.Stop)
             .NotEmpty()
             .Must(k => k.Trim().Length <= 50)
-            .WithMessage("Kana cannot exceed 50 characters.");
+            .WithMessage("Kana cannot exceed 50 characters.")
+            .Must(KanjiPublishPolicy.IsValidKanaReading)
+            .WithMessage("Kana must contain valid Japanese Hiragana or Katakana characters.");
 
         RuleFor(x => x.Romaji)
             .Must(r => r!.Trim().Length <= 50)

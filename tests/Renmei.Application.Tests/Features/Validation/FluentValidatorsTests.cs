@@ -114,6 +114,15 @@ public sealed class FluentValidatorsTests
 
         var result = validator.Validate(request);
         Assert.True(result.IsValid);
+
+        // Chặn phiên âm không phải Hiragana/Katakana chuẩn (ví dụ chữ Latin Romaji hoặc chữ Kanji)
+        var nonKanaReadingReq = request with
+        {
+            Readings = [new SaveReadingRequest(ReadingType.Kun, "yoshi", "yoshi")]
+        };
+        var nonKanaResult = validator.Validate(nonKanaReadingReq);
+        Assert.False(nonKanaResult.IsValid);
+        Assert.Contains(nonKanaResult.Errors, e => e.PropertyName == "Readings[0].Kana");
     }
 
     [Fact]

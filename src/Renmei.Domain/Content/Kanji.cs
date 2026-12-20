@@ -56,6 +56,24 @@ public class Kanji
 
     public bool IsEditable => Status is KanjiStatus.Draft or KanjiStatus.InReview or KanjiStatus.Published;
 
+    public bool HasCompleteMedia
+        => !string.IsNullOrWhiteSpace(MnemonicImageUrl)
+           && !string.IsNullOrWhiteSpace(StrokeOrderAnimationUrl)
+           && !string.IsNullOrWhiteSpace(AudioUrl);
+
+    public bool IsReadyForPublish => GetMissingPublishRequirements().Count == 0;
+
+    public IReadOnlyList<string> GetMissingReviewRequirements()
+        => KanjiPublishPolicy.GetMissingReviewRequirements(_readings, _meanings);
+
+    public IReadOnlyList<string> GetMissingPublishRequirements()
+        => KanjiPublishPolicy.GetMissingPublishRequirements(
+            MnemonicImageUrl,
+            StrokeOrderAnimationUrl,
+            AudioUrl,
+            _readings,
+            _meanings);
+
     public void UpdateContent(
         int jlptLevel,
         int? strokeCount,
@@ -122,7 +140,7 @@ public class Kanji
                 $"Kanji in status {Status} cannot be submitted for review; must be Draft.");
         }
 
-        EnsureReadyForReviewOrPublish("submitting for review");
+        EnsureReadyForReview();
 
         var normalizedUtc = StudyDateResolver.NormalizeToUtc(nowUtc);
         Status = KanjiStatus.InReview;
@@ -156,7 +174,7 @@ public class Kanji
                 $"Kanji in status {Status} cannot be published; must be InReview.");
         }
 
-        EnsureReadyForReviewOrPublish("publishing");
+        EnsureReadyForPublish();
 
         var normalizedUtc = StudyDateResolver.NormalizeToUtc(nowUtc);
         Status = KanjiStatus.Published;
@@ -179,13 +197,25 @@ public class Kanji
         UpdatedAt = StudyDateResolver.NormalizeToUtc(nowUtc ?? DateTime.UtcNow);
     }
 
-    private void EnsureReadyForReviewOrPublish(string operationName)
+    public void EnsureReadyForReview()
     {
-        if (_readings.Count == 0 || _meanings.Count == 0)
+        var missing = GetMissingReviewRequirements();
+        if (missing.Count > 0)
         {
             throw new DomainException(
                 "kanji-incomplete-content",
-                $"Kanji must have at least one reading and one meaning before {operationName}.");
+                $"Kanji cannot be submitted for review because required content is missing or invalid: {string.Join(", ", missing)}.");
+        }
+    }
+
+    public void EnsureReadyForPublish()
+    {
+        var missing = GetMissingPublishRequirements();
+        if (missing.Count > 0)
+        {
+            throw new DomainException(
+                "kanji-incomplete-content",
+                $"Kanji cannot be published because required FR-005 media or phonetic fields are missing or invalid: {string.Join(", ", missing)}. Kanji missing media must remain in Draft or InReview.");
         }
     }
 }
