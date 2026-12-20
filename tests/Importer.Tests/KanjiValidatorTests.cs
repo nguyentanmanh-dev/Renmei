@@ -22,7 +22,11 @@ public class ContentSourceLoaderTests
         HanViet = "học",
         MeaningsVi = ["học"],
         Onyomi = ["ガク"],
+        Kunyomi = ["まな.ぶ"],
         Examples = ["学生 (がくせい) - học sinh"],
+        MnemonicImageUrl = "/media/n5/image/5b66.webp",
+        StrokeOrderAnimationUrl = "/media/n5/stroke/5b66.gif",
+        AudioUrl = "/media/n5/audio/5b66-1.mp3",
         SourceId = sourceId,
         SourceRef = $"KANJIDIC2-{character}"
     };
@@ -119,6 +123,57 @@ public class ContentSourceLoaderTests
         var n3 = ValidN5Record("政");
         n3.JlptLevel = 3;
         Assert.Equal("Draft", validator.ProcessRecord(n3, []).Status);
+    }
+
+    [Fact]
+    public void Approved_N5_Missing_Any_Media_Stays_InReview_And_N3_Missing_Media_Stays_Draft()
+    {
+        var sources = ContentSourceLoader.Parse(ValidJson);
+        var validator = new KanjiImportValidator(sources, ["学", "日", "月", "政"], []);
+
+        // 1. N5 đã duyệt nhưng thiếu hình minh họa -> giữ InReview, không được Published
+        var noImage = ValidN5Record("学");
+        noImage.MnemonicImageUrl = "";
+        var resNoImage = validator.ProcessRecord(noImage, []);
+        Assert.Equal("InReview", resNoImage.Status);
+        Assert.Contains("MEDIA_MISSING:mnemonic_image", resNoImage.Issues);
+
+        // 2. N5 đã duyệt nhưng thiếu GIF / ảnh động nét viết -> giữ InReview
+        var noStroke = ValidN5Record("日");
+        noStroke.StrokeOrderAnimationUrl = "   ";
+        var resNoStroke = validator.ProcessRecord(noStroke, []);
+        Assert.Equal("InReview", resNoStroke.Status);
+        Assert.Contains("MEDIA_MISSING:stroke_order_animation", resNoStroke.Issues);
+
+        // 3. N5 đã duyệt nhưng thiếu âm thanh -> giữ InReview
+        var noAudio = ValidN5Record("月");
+        noAudio.AudioUrl = "";
+        var resNoAudio = validator.ProcessRecord(noAudio, []);
+        Assert.Equal("InReview", resNoAudio.Status);
+        Assert.Contains("MEDIA_MISSING:audio", resNoAudio.Issues);
+
+        // 4. N3 thiếu media vẫn giữ ở Draft
+        var n3NoMedia = ValidN5Record("政");
+        n3NoMedia.JlptLevel = 3;
+        n3NoMedia.MnemonicImageUrl = "";
+        n3NoMedia.StrokeOrderAnimationUrl = "";
+        n3NoMedia.AudioUrl = "";
+        Assert.Equal("Draft", validator.ProcessRecord(n3NoMedia, []).Status);
+    }
+
+    [Fact]
+    public void Approved_N5_With_Missing_Or_Non_Kana_Readings_Stays_In_Draft()
+    {
+        var sources = ContentSourceLoader.Parse(ValidJson);
+        var validator = new KanjiImportValidator(sources, ["学"], []);
+
+        var nonKana = ValidN5Record("学");
+        nonKana.Onyomi = ["gaku"];
+        nonKana.Kunyomi = [];
+
+        var res = validator.ProcessRecord(nonKana, []);
+        Assert.Equal("Draft", res.Status);
+        Assert.Contains("INVALID_FORMAT:readings", res.Issues);
     }
 
     [Fact]

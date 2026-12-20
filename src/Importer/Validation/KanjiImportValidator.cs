@@ -1,3 +1,4 @@
+using System.Text;
 using Importer.Models;
 
 namespace Importer.Validation;
@@ -65,6 +66,10 @@ public class KanjiImportValidator
         {
             result.Issues.Add("REQUIRED_MISSING:readings");
         }
+        else if (record.Onyomi.Concat(record.Kunyomi).Any(r => !IsValidKanaReading(r)))
+        {
+            result.Issues.Add("INVALID_FORMAT:readings");
+        }
 
         if (record.MeaningsVi.Count == 0)
         {
@@ -81,8 +86,30 @@ public class KanjiImportValidator
             result.Issues.Add("REQUIRED_MISSING:han_viet");
         }
 
+        if (string.IsNullOrWhiteSpace(record.MnemonicImageUrl))
+        {
+            result.Issues.Add("MEDIA_MISSING:mnemonic_image");
+        }
+
+        if (string.IsNullOrWhiteSpace(record.StrokeOrderAnimationUrl))
+        {
+            result.Issues.Add("MEDIA_MISSING:stroke_order_animation");
+        }
+
+        if (string.IsNullOrWhiteSpace(record.AudioUrl))
+        {
+            result.Issues.Add("MEDIA_MISSING:audio");
+        }
+
         var hasCriticalError = result.Issues.Any(i =>
             i is "LICENSE_MISSING" or "LICENSE_UNVERIFIED" or "PROVENANCE_MISSING" or "DUPLICATE_IN_FILE");
+
+        var hasMissingOrInvalidText = result.Issues.Any(i =>
+            i.StartsWith("REQUIRED_MISSING", StringComparison.Ordinal)
+            || i.StartsWith("INVALID_FORMAT", StringComparison.Ordinal));
+
+        var hasMissingMedia = result.Issues.Any(i =>
+            i.StartsWith("MEDIA_MISSING", StringComparison.Ordinal));
 
         if (hasCriticalError)
         {
@@ -92,9 +119,14 @@ public class KanjiImportValidator
         {
             result.Status = "Skipped";
         }
-        else if (result.Issues.Any(i => i.StartsWith("REQUIRED_MISSING", StringComparison.Ordinal)) || record.JlptLevel is <= 3)
+        else if (hasMissingOrInvalidText || record.JlptLevel is <= 3)
         {
             result.Status = "Draft";
+        }
+        else if (hasMissingMedia)
+        {
+            // FR-005 AC-01: Chữ thiếu media (hình minh họa, ảnh động/GIF nét viết, âm thanh) giữ ở InReview (hoặc Draft với N3..N1)
+            result.Status = "InReview";
         }
         else if (record.JlptLevel == 5)
         {
@@ -107,4 +139,46 @@ public class KanjiImportValidator
 
         return result;
     }
+
+    public static bool IsValidKanaReading(string? reading)
+    {
+        if (string.IsNullOrWhiteSpace(reading))
+        {
+            return false;
+        }
+
+        var normalized = reading.Trim().Normalize(NormalizationForm.FormC);
+        var hasKanaLetter = false;
+
+        foreach (var rune in normalized.EnumerateRunes())
+        {
+            var code = rune.Value;
+            if (IsHiraganaLetter(code) || IsKatakanaLetter(code))
+            {
+                hasKanaLetter = true;
+                continue;
+            }
+
+            if (IsAllowedReadingSeparator(code))
+            {
+                continue;
+            }
+
+            return false;
+        }
+
+        return hasKanaLetter;
+    }
+
+    private static bool IsHiraganaLetter(int code)
+        => code is >= 0x3041 and <= 0x3096
+           || code is 0x309D or 0x309E or 0x309F;
+
+    private static bool IsKatakanaLetter(int code)
+        => code is >= 0x30A1 and <= 0x30FA
+           || code is >= 0x30FD and <= 0x30FF
+           || code is >= 0x31F0 and <= 0x31FF;
+
+    private static bool IsAllowedReadingSeparator(int code)
+        => code is '.' or '-' or 0xFF0D or 0xFF0E or 0x30FB or 0x30FC or 0x301C or 0xFF5E or 0x3099 or 0x309A;
 }

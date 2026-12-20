@@ -264,7 +264,14 @@ public sealed class AdminKanjiServiceTests
         await using (var createCtx = db.NewContext())
         {
             var created = await new AdminKanjiService(createCtx, new StubCurrentUser())
-                .CreateAsync(SampleRequest("月", mnemonic: "Phiên bản 1"), CancellationToken.None);
+                .CreateAsync(
+                    SampleRequest(
+                        "月",
+                        mnemonic: "Phiên bản 1",
+                        imageUrl: "/media/n5/image/6708.webp",
+                        animationUrl: "/media/n5/stroke/6708.gif",
+                        audioUrl: "/media/n5/audio/6708-1.mp3"),
+                    CancellationToken.None);
             id = created.Value!.Id;
         }
 
@@ -295,7 +302,16 @@ public sealed class AdminKanjiServiceTests
         await using (var editPubCtx = db.NewContext())
         {
             var updateRes = await new AdminKanjiService(editPubCtx, new StubCurrentUser())
-                .UpdateAsync(id, version, SampleRequest("月", mnemonic: "Phiên bản 2"), CancellationToken.None);
+                .UpdateAsync(
+                    id,
+                    version,
+                    SampleRequest(
+                        "月",
+                        mnemonic: "Phiên bản 2",
+                        imageUrl: "/media/n5/image/6708.webp",
+                        animationUrl: "/media/n5/stroke/6708.mp4",
+                        audioUrl: "/media/n5/audio/6708-1.mp3"),
+                    CancellationToken.None);
 
             Assert.True(updateRes.IsSuccess);
             Assert.Equal(KanjiStatus.Published, updateRes.Value!.Status);
@@ -585,6 +601,36 @@ public sealed class AdminKanjiServiceTests
             Assert.Equal(KanjiStatus.InReview, s2.Value!.Status);
         }
 
+        // Khi đang ở InReview nhưng vẫn thiếu 3 tệp media -> Publish bị chặn với IncompleteContent, giữ nguyên trạng thái InReview
+        await using (var missingMediaPublishCtx = db.NewContext())
+        {
+            var blockedPub = await new AdminKanjiService(missingMediaPublishCtx, new StubCurrentUser())
+                .PublishAsync(id, version, CancellationToken.None);
+            Assert.Equal(KanjiError.IncompleteContent, blockedPub.Error);
+
+            var stillInReview = await new AdminKanjiService(missingMediaPublishCtx, new StubCurrentUser())
+                .GetDetailAsync(id, CancellationToken.None);
+            Assert.Equal(KanjiStatus.InReview, stillInReview!.Status);
+        }
+
+        // Bổ sung đầy đủ hình minh họa, GIF nét viết, âm thanh ngay khi đang ở InReview -> Publish thành công
+        await using (var attachMediaInReviewCtx = db.NewContext())
+        {
+            var mediaAttached = await new AdminKanjiService(attachMediaInReviewCtx, new StubCurrentUser())
+                .UpdateAsync(
+                    id,
+                    version,
+                    SampleRequest(
+                        "山",
+                        mnemonic: "Ngọn núi ba đỉnh hoàn chỉnh",
+                        imageUrl: "/media/n5/image/5c71.webp",
+                        animationUrl: "/media/n5/stroke/5c71.gif",
+                        audioUrl: "/media/n5/audio/5c71-1.mp3"),
+                    CancellationToken.None);
+            Assert.True(mediaAttached.IsSuccess);
+            Assert.Equal(KanjiStatus.InReview, mediaAttached.Value!.Status);
+        }
+
         await using (var publishCtx = db.NewContext())
         {
             var pub = await new AdminKanjiService(publishCtx, new StubCurrentUser())
@@ -598,5 +644,93 @@ public sealed class AdminKanjiServiceTests
         // Suốt chu trình Draft -> InReview -> Published ban đầu chưa phát sinh bản ghi KanjiRevisions nào
         await using var verifyCtx = db.NewContext();
         Assert.Equal(0, await verifyCtx.KanjiRevisions.CountAsync(r => r.KanjiId == id));
+    }
+
+    [Fact]
+    [Trait("Requirement", "FR-005")]
+    [Trait("Requirement", "FR-010")]
+    public async Task UpdateAsync_on_Published_Kanji_rejects_stripping_required_media_or_readings_without_creating_orphan_revision()
+    {
+        var db = new TestDb();
+        await SeedDefaultSourceAsync(db);
+
+        int id;
+        byte[] version = [7, 7, 7, 7, 7, 7, 7, 7];
+
+        await using (var createCtx = db.NewContext())
+        {
+            var created = await new AdminKanjiService(createCtx, new StubCurrentUser())
+                .CreateAsync(
+                    SampleRequest(
+                        "木",
+                        mnemonic: "Cái cây có tán và rễ",
+                        imageUrl: "/media/n5/image/6728.webp",
+                        animationUrl: "/media/n5/stroke/6728.gif",
+                        audioUrl: "/media/n5/audio/6728-1.mp3"),
+                    CancellationToken.None);
+            id = created.Value!.Id;
+        }
+
+        await using (var vCtx = db.NewContext())
+        {
+            var entity = await vCtx.Kanji.SingleAsync(k => k.Id == id);
+            entity.SetRowVersion(version);
+            await vCtx.SaveChangesAsync();
+        }
+
+        await using (var submitCtx = db.NewContext())
+        {
+            Assert.True((await new AdminKanjiService(submitCtx, new StubCurrentUser()).SubmitReviewAsync(id, version, CancellationToken.None)).IsSuccess);
+        }
+
+        await using (var pubCtx = db.NewContext())
+        {
+            Assert.True((await new AdminKanjiService(pubCtx, new StubCurrentUser()).PublishAsync(id, version, CancellationToken.None)).IsSuccess);
+        }
+
+        // Thử gỡ mất AudioUrl hoặc Readings khi thẻ đang Published -> bị từ chối IncompleteContent, không sinh KanjiRevision mồ côi
+        await using (var stripAudioCtx = db.NewContext())
+        {
+            var stripped = await new AdminKanjiService(stripAudioCtx, new StubCurrentUser())
+                .UpdateAsync(
+                    id,
+                    version,
+                    SampleRequest(
+                        "木",
+                        mnemonic: "Thử gỡ mất âm thanh",
+                        imageUrl: "/media/n5/image/6728.webp",
+                        animationUrl: "/media/n5/stroke/6728.gif",
+                        audioUrl: null),
+                    CancellationToken.None);
+
+            Assert.Equal(KanjiError.IncompleteContent, stripped.Error);
+        }
+
+        await using (var stripReadingsCtx = db.NewContext())
+        {
+            var strippedReadings = await new AdminKanjiService(stripReadingsCtx, new StubCurrentUser())
+                .UpdateAsync(
+                    id,
+                    version,
+                    SampleRequest(
+                        "木",
+                        imageUrl: "/media/n5/image/6728.webp",
+                        animationUrl: "/media/n5/stroke/6728.gif",
+                        audioUrl: "/media/n5/audio/6728-1.mp3") with
+                    {
+                        Readings = []
+                    },
+                    CancellationToken.None);
+
+            Assert.Equal(KanjiError.IncompleteContent, strippedReadings.Error);
+        }
+
+        await using var checkCtx = db.NewContext();
+        var intact = await checkCtx.Kanji.AsNoTracking().Include(k => k.Readings).SingleAsync(k => k.Id == id);
+        Assert.Equal(KanjiStatus.Published, intact.Status);
+        Assert.Equal(1, intact.Version);
+        Assert.Equal("/media/n5/audio/6728-1.mp3", intact.AudioUrl);
+        Assert.Single(intact.Readings);
+        Assert.Equal(0, await checkCtx.KanjiRevisions.CountAsync(r => r.KanjiId == id));
     }
 }
