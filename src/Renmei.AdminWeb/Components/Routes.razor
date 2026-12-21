@@ -1,0 +1,14 @@
+<Router AppAssembly="typeof(AdminWebProgram).Assembly">
+    <Found Context="routeData">
+        <AdminAuthorizeRouteView RouteData="routeData" DefaultLayout="typeof(AdminMainLayout)" />
+    </Found>
+    <NotFound>
+        <LayoutView Layout="typeof(AdminMainLayout)">
+            <div class="surface-card">
+                <h2>404 — Không tìm thấy trang</h2>
+                <p>Đường dẫn quản trị bạn yêu cầu không tồn tại.</p>
+                <a href="/" class="btn btn-primary">Quay về Bảng điều khiển</a>
+            </div>
+        </LayoutView>
+    </NotFound>
+</Router>

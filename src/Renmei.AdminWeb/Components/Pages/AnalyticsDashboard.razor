@@ -1,0 +1,14 @@
+@page "/analytics"
+@attribute [AdminPagePolicy(AdminAuthorizationPolicies.AdminOnly)]
+
+<PageTitle>Chỉ số &amp; Analytics — Renmei Admin</PageTitle>
+
+<AdminRoleGuard Policy="@AdminAuthorizationPolicies.AdminOnly">
+    <div class="surface-card" data-testid="page-analytics">
+        <span class="role-badge role-badge-admin">Policy: AdminOnly</span>
+        <h1 style="margin: 0.5rem 0;">Chỉ số &amp; Analytics Sản phẩm (FR-015)</h1>
+        <p style="color: #475569; margin: 0;">
+            Phân hệ theo dõi DAU/WAU/MAU, tỷ lệ giữ chân D1/D7/D30 từ bảng tổng hợp DailyMetrics và báo cáo các chữ Kanji có tỷ lệ quên cao nhất.
+        </p>
+    </div>
+</AdminRoleGuard>

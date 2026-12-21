@@ -1,0 +1,14 @@
+@page "/placement-questions"
+@attribute [AdminPagePolicy(AdminAuthorizationPolicies.AdminOnly)]
+
+<PageTitle>Câu hỏi Đầu vào — Renmei Admin</PageTitle>
+
+<AdminRoleGuard Policy="@AdminAuthorizationPolicies.AdminOnly">
+    <div class="surface-card" data-testid="page-placement-management">
+        <span class="role-badge role-badge-admin">Policy: AdminOnly</span>
+        <h1 style="margin: 0.5rem 0;">Quản lý Câu hỏi Kiểm tra Đầu vào (FR-014)</h1>
+        <p style="color: #475569; margin: 0;">
+            Phân hệ quản trị ngân hàng câu hỏi Placement Test N5–N1 và kiểm soát ngưỡng câu hỏi hoạt động tối thiểu.
+        </p>
+    </div>
+</AdminRoleGuard>

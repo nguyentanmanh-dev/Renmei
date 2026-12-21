@@ -1,0 +1,46 @@
+<aside class="admin-sidebar" aria-label="Điều hướng quản trị">
+    <div class="sidebar-brand">
+        <span class="brand-kanji" aria-hidden="true">連</span>
+        <div>
+            <div class="brand-title">Renmei Admin</div>
+            <div class="brand-subtitle">Cổng Quản trị R1</div>
+        </div>
+    </div>
+
+    <nav class="sidebar-nav">
+        <AuthorizeView Policy="@AdminAuthorizationPolicies.EditorOrAdmin">
+            <Authorized>
+                <div class="nav-section-label">Tổng quan</div>
+                <NavLink class="nav-item-link" href="" Match="NavLinkMatch.All" data-testid="nav-dashboard">
+                    <span>Bảng điều khiển</span>
+                </NavLink>
+
+                <div class="nav-section-label">Quản lý Học liệu</div>
+                <NavLink class="nav-item-link" href="kanji" data-testid="nav-kanji">
+                    <span>Quản lý Kanji</span>
+                </NavLink>
+                <NavLink class="nav-item-link" href="feedbacks" data-testid="nav-feedbacks">
+                    <span>Phản hồi &amp; Báo lỗi</span>
+                </NavLink>
+            </Authorized>
+        </AuthorizeView>
+
+        <AuthorizeView Policy="@AdminAuthorizationPolicies.AdminOnly">
+            <Authorized>
+                <div class="nav-section-label">Quản trị Hệ thống</div>
+                <NavLink class="nav-item-link" href="users" data-testid="nav-users">
+                    <span>Người dùng &amp; Phân quyền</span>
+                </NavLink>
+                <NavLink class="nav-item-link" href="placement-questions" data-testid="nav-placement">
+                    <span>Câu hỏi Đầu vào</span>
+                </NavLink>
+                <NavLink class="nav-item-link" href="audit-logs" data-testid="nav-audit-logs">
+                    <span>Nhật ký Kiểm toán</span>
+                </NavLink>
+                <NavLink class="nav-item-link" href="analytics" data-testid="nav-analytics">
+                    <span>Chỉ số &amp; Analytics</span>
+                </NavLink>
+            </Authorized>
+        </AuthorizeView>
+    </nav>
+</aside>

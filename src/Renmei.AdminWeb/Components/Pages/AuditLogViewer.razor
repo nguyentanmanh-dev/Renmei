@@ -1,0 +1,14 @@
+@page "/audit-logs"
+@attribute [AdminPagePolicy(AdminAuthorizationPolicies.AdminOnly)]
+
+<PageTitle>Nhật ký Kiểm toán — Renmei Admin</PageTitle>
+
+<AdminRoleGuard Policy="@AdminAuthorizationPolicies.AdminOnly">
+    <div class="surface-card" data-testid="page-audit-logs">
+        <span class="role-badge role-badge-admin">Policy: AdminOnly</span>
+        <h1 style="margin: 0.5rem 0;">Nhật ký Kiểm toán Hệ thống (FR-013)</h1>
+        <p style="color: #475569; margin: 0;">
+            Phân hệ tra cứu chỉ đọc (append-only) toàn bộ thao tác thay đổi dữ liệu quản trị qua <code>/api/v1/admin/audit-logs</code>.
+        </p>
+    </div>
+</AdminRoleGuard>

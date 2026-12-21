@@ -7,15 +7,18 @@ Hệ thống Backend Web API và công cụ nạp học liệu `Importer` cho �
 Solution tách biệt độc lập Backend & CLI `Importer` với ứng dụng di động (`.NET MAUI`) để đảm bảo kiểm thử tự động và CI nhanh, chặt chẽ (`TreatWarningsAsErrors=true` ở cấu hình `Release`):
 
 ```text
+Renmei.AdminWeb (Blazor Web App Interactive Server: Cổng Quản trị JWT, Layout, RBAC Policies EditorOrAdmin / AdminOnly)
+     └──► Kết nối qua REST API (/api/v1/*) tới Renmei.WebApi
 Renmei.WebApi (Presentation: Controllers /api/v1/*, JWT & RBAC Policies, Serilog, ProblemDetails)
-     ├──► Renmei.Application (Use Cases: Auth, Placement, Learning/SM-2, Kanji, KanjiAdmin, UserAdmin, Auditing, DTOs)
+     ├──► Renmei.Application (Use Cases: Auth, Placement, Learning/SM-2, Stats/Streak, Kanji, KanjiAdmin, UserAdmin, Auditing, DTOs)
      │         └──► Renmei.Domain (Entities, Placement Policy, SM-2 Scheduler, Value Rules, DomainException — không phụ thuộc hạ tầng)
      └──► Renmei.Infrastructure (EF Core SQL Server, Migrations, PBKDF2-SHA512, JWT, Seeding)
-Importer (CLI Pipeline: Kiểm tra bản quyền nguồn, đối chiếu Hán Việt & nạp Kanji)
+Importer (CLI Pipeline: Kiểm tra bản quyền nguồn, đối chiếu Hán Việt, kiểm tra đủ media & nạp Kanji)
 ```
 
 ### Các dự án kiểm thử (`tests/`)
-- `Renmei.Domain.Tests`: Kiểm thử bất biến thực thể `Kanji`, `User`, `PlacementQuestion`, `PlacementAttempt`, `PlacementPolicy`, `UserKanjiProgress`, `ReviewLog`, `ReviewQuality`, `Sm2Scheduler`, `StudyDateResolver`.
+- `Renmei.AdminWeb.Tests`: Kiểm thử cổng Quản trị Blazor (giải mã JWT, xoay vòng Refresh Token, chặn tài khoản `User` thường, render `AdminMainLayout`/`AdminNavMenu` và bảo vệ trang theo `EditorOrAdmin`/`AdminOnly`).
+- `Renmei.Domain.Tests`: Kiểm thử bất biến thực thể `Kanji`, `User`, `UserStreak`, `PlacementQuestion`, `PlacementAttempt`, `PlacementPolicy`, `UserKanjiProgress`, `ReviewLog`, `ReviewQuality`, `Sm2Scheduler`, `StudyDateResolver`.
 - `Renmei.Application.Tests`: Kiểm thử dịch vụ `AuthService`, `TokenService`, `PlacementService`, `Sm2EngineService`, `DailyQueueService`, `KanjiQueryService`, `AdminKanjiService`, `AdminUserService`, `AuditLogQueryService`.
 - `Renmei.Infrastructure.Tests`: Kiểm thử `JwtAccessTokenGenerator`, `IdentityPasswordHasher` (`210k` vòng), `AdminSeeder`.
 - `Renmei.Architecture.Tests`: Kiểm thử ranh giới Clean Architecture, khóa phiên bản `.NET 10`, bảo mật Endpoint/Policy, Serilog redaction và tích hợp HTTP toàn luồng.
