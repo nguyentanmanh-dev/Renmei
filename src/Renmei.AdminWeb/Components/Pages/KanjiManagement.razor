@@ -1,0 +1,14 @@
+@page "/kanji"
+@attribute [AdminPagePolicy(AdminAuthorizationPolicies.EditorOrAdmin)]
+
+<PageTitle>Quản lý Kanji — Renmei Admin</PageTitle>
+
+<AdminRoleGuard Policy="@AdminAuthorizationPolicies.EditorOrAdmin">
+    <div class="surface-card" data-testid="page-kanji-management">
+        <span class="role-badge role-badge-editor">Policy: EditorOrAdmin</span>
+        <h1 style="margin: 0.5rem 0;">Quản lý Nội dung Kanji (FR-010)</h1>
+        <p style="color: #475569; margin: 0;">
+            Phân hệ biên tập Kanji, kiểm duyệt trạng thái Draft → InReview → Published (kèm kiểm tra media &amp; phiên âm FR-005) và đối chiếu lịch sử KanjiRevisions qua <code>/api/v1/admin/kanji</code>.
+        </p>
+    </div>
+</AdminRoleGuard>

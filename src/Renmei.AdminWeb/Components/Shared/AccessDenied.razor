@@ -1,0 +1,39 @@
+<div class="surface-card" role="alert" data-testid="access-denied">
+    <h2>403 — Không đủ quyền truy cập</h2>
+    <p>
+        Tài khoản hiện tại không có đủ quyền hạn để truy cập chức năng quản trị này.
+        @if (!string.IsNullOrWhiteSpace(RequiredPolicy))
+        {
+            <span>(Chính sách yêu cầu: <strong>@RequiredPolicy</strong>).</span>
+        }
+    </p>
+    @if (_roles.Count > 0)
+    {
+        <p>
+            Vai trò hiện tại: <strong>@string.Join(", ", _roles)</strong>
+        </p>
+    }
+    <div style="display: flex; gap: 0.75rem; margin-top: 1rem;">
+        <a href="/" class="btn btn-primary">Quay về Bảng điều khiển</a>
+        <a href="/login" class="btn btn-outline">Đổi tài khoản quản trị</a>
+    </div>
+</div>
+
+@code {
+    [Parameter]
+    public ClaimsPrincipal? CurrentUser { get; set; }
+
+    [Parameter]
+    public string? RequiredPolicy { get; set; }
+
+    private IReadOnlyList<string> _roles = [];
+
+    protected override void OnParametersSet()
+    {
+        _roles = CurrentUser?
+            .FindAll(ClaimTypes.Role)
+            .Select(c => c.Value)
+            .Distinct(StringComparer.Ordinal)
+            .ToList() ?? [];
+    }
+}

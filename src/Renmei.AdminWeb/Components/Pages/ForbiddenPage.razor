@@ -1,0 +1,13 @@
+@page "/access-denied"
+@attribute [AllowAnonymous]
+
+<PageTitle>Không đủ quyền truy cập — Renmei Admin</PageTitle>
+
+<AuthorizeView>
+    <Authorized Context="auth">
+        <AccessDenied CurrentUser="auth.User" />
+    </Authorized>
+    <NotAuthorized>
+        <AccessDenied />
+    </NotAuthorized>
+</AuthorizeView>

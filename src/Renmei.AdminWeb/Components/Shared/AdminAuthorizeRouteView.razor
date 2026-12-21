@@ -1,0 +1,88 @@
+@using System.Reflection
+@inject IAuthorizationService AuthorizationService
+
+@if (_requiredPolicy is null)
+{
+    <RouteView RouteData="RouteData" DefaultLayout="DefaultLayout" />
+}
+else if (_evaluating)
+{
+    <LayoutView Layout="ResolveLayout()">
+        <div class="surface-card" role="status">
+            Đang xác minh phiên đăng nhập quản trị...
+        </div>
+    </LayoutView>
+}
+else if (_authorized)
+{
+    <RouteView RouteData="RouteData" DefaultLayout="DefaultLayout" />
+}
+else
+{
+    <LayoutView Layout="ResolveLayout()">
+        @if (_currentUser?.Identity?.IsAuthenticated != true)
+        {
+            <RedirectToLogin />
+        }
+        else
+        {
+            <AccessDenied CurrentUser="_currentUser" RequiredPolicy="@_requiredPolicy" />
+        }
+    </LayoutView>
+}
+
+@code {
+    [Parameter, EditorRequired]
+    public RouteData RouteData { get; set; } = default!;
+
+    [Parameter]
+    public Type? DefaultLayout { get; set; }
+
+    [CascadingParameter]
+    private Task<AuthenticationState>? AuthenticationStateTask { get; set; }
+
+    private string? _requiredPolicy;
+    private bool _evaluating = true;
+    private bool _authorized;
+    private ClaimsPrincipal? _currentUser;
+
+    protected override async Task OnParametersSetAsync()
+    {
+        var policyAttr = RouteData.PageType.GetCustomAttribute<AdminPagePolicyAttribute>(inherit: true);
+        _requiredPolicy = policyAttr?.Policy;
+
+        if (_requiredPolicy is null)
+        {
+            _evaluating = false;
+            _authorized = true;
+            return;
+        }
+
+        _evaluating = true;
+        if (AuthenticationStateTask is null)
+        {
+            _currentUser = null;
+            _authorized = false;
+            _evaluating = false;
+            return;
+        }
+
+        var authState = await AuthenticationStateTask;
+        _currentUser = authState.User;
+
+        if (_currentUser.Identity?.IsAuthenticated != true)
+        {
+            _authorized = false;
+            _evaluating = false;
+            return;
+        }
+
+        var result = await AuthorizationService.AuthorizeAsync(_currentUser, resource: null, _requiredPolicy);
+        _authorized = result.Succeeded;
+        _evaluating = false;
+    }
+
+    private Type? ResolveLayout()
+        => RouteData.PageType.GetCustomAttribute<LayoutAttribute>(inherit: true)?.LayoutType
+           ?? DefaultLayout;
+}

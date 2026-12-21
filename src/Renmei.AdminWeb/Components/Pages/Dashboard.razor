@@ -1,0 +1,83 @@
+@page "/"
+@attribute [AdminPagePolicy(AdminAuthorizationPolicies.EditorOrAdmin)]
+
+<PageTitle>Bảng điều khiển — Renmei Admin</PageTitle>
+
+<AdminRoleGuard Policy="@AdminAuthorizationPolicies.EditorOrAdmin">
+    <AuthorizeView Policy="@AdminAuthorizationPolicies.EditorOrAdmin">
+        <Authorized Context="auth">
+            <div class="surface-card" data-testid="dashboard-welcome">
+                <h1 style="margin: 0 0 0.5rem; font-size: 1.35rem;">
+                    Xin chào, @(auth.User.Identity?.Name ?? "Quản trị viên")
+                </h1>
+                <p style="margin: 0; color: #475569; font-size: 0.92rem;">
+                    Phiên đăng nhập JWT đang hoạt động. Các chức năng bên dưới được phân quyền tự động theo vai trò của bạn.
+                </p>
+            </div>
+        </Authorized>
+    </AuthorizeView>
+
+    <div class="dashboard-grid">
+        <AuthorizeView Policy="@AdminAuthorizationPolicies.EditorOrAdmin">
+            <Authorized>
+                <section class="module-card" data-testid="card-kanji">
+                    <div>
+                        <span class="role-badge role-badge-editor">Editor / Admin</span>
+                        <h3>Quản lý Nội dung Kanji</h3>
+                        <p>Biên tập Kanji N5–N1, gửi duyệt Draft → InReview → Published, kiểm tra đủ media và xem lịch sử KanjiRevisions.</p>
+                    </div>
+                    <a href="/kanji" class="btn btn-primary">Mở Quản lý Kanji</a>
+                </section>
+
+                <section class="module-card" data-testid="card-feedbacks">
+                    <div>
+                        <span class="role-badge role-badge-editor">Editor / Admin</span>
+                        <h3>Phản hồi &amp; Báo lỗi</h3>
+                        <p>Tiếp nhận và xử lý báo lỗi nội dung, góp ý từ ứng dụng người học.</p>
+                    </div>
+                    <a href="/feedbacks" class="btn btn-primary">Mở Phản hồi</a>
+                </section>
+            </Authorized>
+        </AuthorizeView>
+
+        <AuthorizeView Policy="@AdminAuthorizationPolicies.AdminOnly">
+            <Authorized>
+                <section class="module-card" data-testid="card-users">
+                    <div>
+                        <span class="role-badge role-badge-admin">Admin Only</span>
+                        <h3>Người dùng &amp; Phân quyền</h3>
+                        <p>Quản lý tài khoản, gán vai trò User/Editor/Admin và khóa tài khoản vi phạm.</p>
+                    </div>
+                    <a href="/users" class="btn btn-primary">Mở Quản lý Người dùng</a>
+                </section>
+
+                <section class="module-card" data-testid="card-placement">
+                    <div>
+                        <span class="role-badge role-badge-admin">Admin Only</span>
+                        <h3>Ngân hàng Câu hỏi Đầu vào</h3>
+                        <p>Quản lý bộ câu hỏi Placement Test N5–N1 và kiểm soát số lượng câu hỏi tối thiểu.</p>
+                    </div>
+                    <a href="/placement-questions" class="btn btn-primary">Mở Câu hỏi Đầu vào</a>
+                </section>
+
+                <section class="module-card" data-testid="card-audit-logs">
+                    <div>
+                        <span class="role-badge role-badge-admin">Admin Only</span>
+                        <h3>Nhật ký Kiểm toán (Audit Logs)</h3>
+                        <p>Tra cứu lịch sử thao tác quản trị bất biến phục vụ kiểm toán an ninh hệ thống.</p>
+                    </div>
+                    <a href="/audit-logs" class="btn btn-primary">Mở Nhật ký Kiểm toán</a>
+                </section>
+
+                <section class="module-card" data-testid="card-analytics">
+                    <div>
+                        <span class="role-badge role-badge-admin">Admin Only</span>
+                        <h3>Chỉ số &amp; Analytics Sản phẩm</h3>
+                        <p>Theo dõi DAU/WAU/MAU, tỷ lệ giữ chân D1/D7/D30 và danh sách Kanji khó nhớ.</p>
+                    </div>
+                    <a href="/analytics" class="btn btn-primary">Mở Analytics</a>
+                </section>
+            </Authorized>
+        </AuthorizeView>
+    </div>
+</AdminRoleGuard>

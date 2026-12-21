@@ -1,0 +1,14 @@
+@page "/feedbacks"
+@attribute [AdminPagePolicy(AdminAuthorizationPolicies.EditorOrAdmin)]
+
+<PageTitle>Phản hồi &amp; Báo lỗi — Renmei Admin</PageTitle>
+
+<AdminRoleGuard Policy="@AdminAuthorizationPolicies.EditorOrAdmin">
+    <div class="surface-card" data-testid="page-feedback-management">
+        <span class="role-badge role-badge-editor">Policy: EditorOrAdmin</span>
+        <h1 style="margin: 0.5rem 0;">Tiếp nhận &amp; Xử lý Báo lỗi (FR-012)</h1>
+        <p style="color: #475569; margin: 0;">
+            Phân hệ tra cứu và xử lý phản hồi người học theo loại ContentError, Bug, Suggestion.
+        </p>
+    </div>
+</AdminRoleGuard>

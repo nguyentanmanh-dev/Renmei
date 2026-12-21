@@ -1,0 +1,23 @@
+<AuthorizeView Policy="@Policy">
+    <Authorized>
+        @ChildContent
+    </Authorized>
+    <NotAuthorized Context="authState">
+        @if (authState.User.Identity?.IsAuthenticated != true)
+        {
+            <RedirectToLogin />
+        }
+        else
+        {
+            <AccessDenied CurrentUser="authState.User" RequiredPolicy="@Policy" />
+        }
+    </NotAuthorized>
+</AuthorizeView>
+
+@code {
+    [Parameter, EditorRequired]
+    public string Policy { get; set; } = AdminAuthorizationPolicies.EditorOrAdmin;
+
+    [Parameter]
+    public RenderFragment? ChildContent { get; set; }
+}

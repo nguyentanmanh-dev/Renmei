@@ -1,0 +1,107 @@
+@page "/login"
+@layout LoginLayout
+@attribute [AllowAnonymous]
+@inject IAdminAuthService AuthService
+@inject NavigationManager Navigation
+
+<PageTitle>Đăng nhập — Renmei Admin</PageTitle>
+
+<h1 style="font-size: 1.25rem; margin: 0 0 0.4rem;">Đăng nhập Quản trị</h1>
+<p style="font-size: 0.88rem; color: #64748b; margin: 0 0 1.35rem;">
+    Sử dụng tài khoản có vai trò <strong>Editor</strong> hoặc <strong>Admin</strong> để truy cập hệ thống.
+</p>
+
+@if (!string.IsNullOrWhiteSpace(_errorMessage))
+{
+    <div class="alert-danger" role="alert" data-testid="login-error-alert">
+        @_errorMessage
+    </div>
+}
+
+<EditForm Model="_input" OnValidSubmit="HandleValidSubmitAsync" FormName="AdminJwtLoginForm">
+    <DataAnnotationsValidator />
+
+    <div class="form-group">
+        <label class="form-label" for="admin-email">Email quản trị</label>
+        <InputText id="admin-email"
+                   class="form-control"
+                   type="email"
+                   autocomplete="username"
+                   placeholder="admin@renmei.vn"
+                   disabled="@_submitting"
+                   @bind-Value="_input.Email" />
+        <ValidationMessage For="@(() => _input.Email)" />
+    </div>
+
+    <div class="form-group">
+        <label class="form-label" for="admin-password">Mật khẩu</label>
+        <InputText id="admin-password"
+                   class="form-control"
+                   type="password"
+                   autocomplete="current-password"
+                   placeholder="••••••••••••"
+                   disabled="@_submitting"
+                   @bind-Value="_input.Password" />
+        <ValidationMessage For="@(() => _input.Password)" />
+    </div>
+
+    <button type="submit"
+            class="btn btn-primary"
+            style="width: 100%; margin-top: 0.35rem;"
+            disabled="@_submitting"
+            data-testid="btn-submit-login">
+        @(_submitting ? "Đang xác thực JWT..." : "Đăng nhập")
+    </button>
+</EditForm>
+
+@code {
+    private readonly AdminLoginInputModel _input = new();
+    private string? _errorMessage;
+    private bool _submitting;
+
+    [SupplyParameterFromQuery(Name = "returnUrl")]
+    public string? ReturnUrl { get; set; }
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (!firstRender)
+        {
+            return;
+        }
+
+        var existing = await AuthService.GetValidSessionAsync();
+        if (existing is not null && AdminAuthorizationPolicies.HasPortalAccess(existing.Roles))
+        {
+            Navigation.NavigateTo(ReturnUrlValidator.NormalizeSafeReturnUrl(ReturnUrl), replace: true);
+        }
+    }
+
+    private async Task HandleValidSubmitAsync()
+    {
+        if (_submitting)
+        {
+            return;
+        }
+
+        _submitting = true;
+        _errorMessage = null;
+
+        try
+        {
+            var result = await AuthService.LoginAsync(_input.Email, _input.Password);
+            if (!result.IsSuccess)
+            {
+                _errorMessage = result.ErrorMessage ?? "Đăng nhập không thành công.";
+                _input.Password = string.Empty;
+                return;
+            }
+
+            var destination = ReturnUrlValidator.NormalizeSafeReturnUrl(ReturnUrl);
+            Navigation.NavigateTo(destination, replace: true);
+        }
+        finally
+        {
+            _submitting = false;
+        }
+    }
+}
