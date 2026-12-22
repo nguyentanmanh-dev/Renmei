@@ -84,6 +84,7 @@ public sealed class AuthAndAuditControllerUnitTests
         public PagedResult<AdminUserDto> NextPage { get; set; } = new([], 1, 20, 0);
         public AdminUserResult<AdminUserDto> NextRoleResult { get; set; } = new(default, AdminUserError.NotFound, "Missing");
         public AdminUserResult<AdminUserDto> NextStatusResult { get; set; } = new(default, AdminUserError.NotFound, "Missing");
+        public AdminUserResult<AdminUserDto> NextDeleteResult { get; set; } = new(default, AdminUserError.NotFound, "Missing");
 
         public Task<PagedResult<AdminUserDto>> ListAsync(ListAdminUsersRequest request, CancellationToken ct)
             => Task.FromResult(NextPage);
@@ -93,6 +94,9 @@ public sealed class AuthAndAuditControllerUnitTests
 
         public Task<AdminUserResult<AdminUserDto>> UpdateStatusAsync(Guid userId, UpdateUserStatusRequest request, CancellationToken ct)
             => Task.FromResult(NextStatusResult);
+
+        public Task<AdminUserResult<AdminUserDto>> DeleteAsync(Guid userId, CancellationToken ct)
+            => Task.FromResult(NextDeleteResult);
     }
 
     private sealed class FakeAuditLogQueryService : IAuditLogQueryService
@@ -264,6 +268,7 @@ public sealed class AuthAndAuditControllerUnitTests
             (AdminUserError.NotFound, StatusCodes.Status404NotFound, "user-not-found"),
             (AdminUserError.ActorRequired, StatusCodes.Status401Unauthorized, "admin-actor-required"),
             (AdminUserError.SelfLockForbidden, StatusCodes.Status409Conflict, "admin-self-lock-forbidden"),
+            (AdminUserError.SelfDeleteForbidden, StatusCodes.Status409Conflict, "admin-self-delete-forbidden"),
             (AdminUserError.SelfRoleChangeForbidden, StatusCodes.Status409Conflict, "admin-self-role-change-forbidden"),
             (AdminUserError.LastAdminProtected, StatusCodes.Status409Conflict, "admin-last-active-protected"),
             (AdminUserError.UserDeleted, StatusCodes.Status409Conflict, "user-deleted"),
@@ -282,6 +287,11 @@ public sealed class AuthAndAuditControllerUnitTests
             Assert.Equal(type, problem.Type);
             Assert.Equal($"detail-{type}", problem.Detail);
         }
+
+        userSvc.NextDeleteResult = new(default, AdminUserError.SelfDeleteForbidden, "self-delete-blocked");
+        var delConflict = Assert.IsType<ObjectResult>((await userController.Delete(targetId, CancellationToken.None)).Result);
+        Assert.Equal(StatusCodes.Status409Conflict, delConflict.StatusCode);
+        Assert.Equal("admin-self-delete-forbidden", Assert.IsType<ProblemDetails>(delConflict.Value).Type);
 
         // Thành công trên AdminAuditLogController
         var auditSvc = new FakeAuditLogQueryService

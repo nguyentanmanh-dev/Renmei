@@ -1,10 +1,18 @@
 using FluentValidation;
 using Renmei.Domain.Enums;
+using Renmei.Domain.Users;
 
 namespace Renmei.Application.Features.UserAdmin;
 
 public sealed class ListAdminUsersRequestValidator : AbstractValidator<ListAdminUsersRequest>
 {
+    private static readonly HashSet<string> SupportedRoles = new(StringComparer.OrdinalIgnoreCase)
+    {
+        RoleNames.User,
+        RoleNames.Editor,
+        RoleNames.Admin
+    };
+
     public ListAdminUsersRequestValidator()
     {
         RuleFor(x => x.Page)
@@ -12,6 +20,19 @@ public sealed class ListAdminUsersRequestValidator : AbstractValidator<ListAdmin
 
         RuleFor(x => x.PageSize)
             .InclusiveBetween(1, 100);
+
+        RuleFor(x => x.Status)
+            .IsInEnum()
+            .When(x => x.Status.HasValue);
+
+        RuleFor(x => x.Role)
+            .Must(role => SupportedRoles.Contains(role!.Trim()))
+            .When(x => !string.IsNullOrWhiteSpace(x.Role))
+            .WithMessage("Role filter must be one of: User, Editor, Admin.");
+
+        RuleFor(x => x.Q)
+            .MaximumLength(100)
+            .When(x => x.Q is not null);
     }
 }
 

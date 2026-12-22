@@ -328,4 +328,113 @@ public sealed class AdminUserServiceTests
             CancellationToken.None);
         Assert.Equal(AdminUserError.InvalidStatus, invalidStatus.Error);
     }
+
+    [Fact]
+    [Trait("Requirement", "FR-011")]
+    public async Task ListAsync_filters_by_status_role_and_case_insensitive_search_query()
+    {
+        var db = new TestDb();
+        var (admin, learner) = await SeedAdminAndLearnerAsync(db);
+
+        User lockedEditor;
+        await using (var seedCtx = db.NewContext())
+        {
+            lockedEditor = new User("editor.khoa@renmei.vn", "hash-ed", "Biên Tập Viên", FixedNow.UtcDateTime, emailConfirmed: true);
+            lockedEditor.AddRole(RoleIds.User);
+            lockedEditor.AddRole(RoleIds.Editor);
+            lockedEditor.UpdateStatusByAdmin(UserStatus.Locked, admin.Id);
+            seedCtx.Users.Add(lockedEditor);
+            await seedCtx.SaveChangesAsync();
+        }
+
+        await using var ctx = db.NewContext();
+        var sut = CreateSut(ctx, admin.Id);
+
+        var lockedOnly = await sut.ListAsync(
+            new ListAdminUsersRequest { Status = UserStatus.Locked },
+            CancellationToken.None);
+        var singleLocked = Assert.Single(lockedOnly.Items);
+        Assert.Equal(lockedEditor.Id, singleLocked.Id);
+
+        var editorRoleOnly = await sut.ListAsync(
+            new ListAdminUsersRequest { Role = "editor" },
+            CancellationToken.None);
+        var singleEditor = Assert.Single(editorRoleOnly.Items);
+        Assert.Equal(lockedEditor.Id, singleEditor.Id);
+
+        var byQuery = await sut.ListAsync(
+            new ListAdminUsersRequest { Q = "HỌC VIÊN" },
+            CancellationToken.None);
+        var matchedLearner = Assert.Single(byQuery.Items);
+        Assert.Equal(learner.Id, matchedLearner.Id);
+    }
+
+    [Fact]
+    [Trait("Requirement", "FR-011")]
+    [Trait("Requirement", "FR-013")]
+    [Trait("Requirement", "NFR-004")]
+    public async Task DeleteAsync_soft_deletes_user_revokes_all_active_refresh_tokens_records_audit_log_and_blocks_self_or_last_admin()
+    {
+        var db = new TestDb();
+        var (admin, learner) = await SeedAdminAndLearnerAsync(db);
+
+        string learnerRefresh1;
+        string learnerRefresh2;
+        string adminRefresh;
+        await using (var issueCtx = db.NewContext())
+        {
+            var tokens = CreateTokenService(issueCtx);
+            learnerRefresh1 = (await tokens.IssueAsync(learner, CancellationToken.None)).RefreshToken;
+            learnerRefresh2 = (await tokens.IssueAsync(learner, CancellationToken.None)).RefreshToken;
+            adminRefresh = (await tokens.IssueAsync(admin, CancellationToken.None)).RefreshToken;
+        }
+
+        // 1. Chặn Admin tự xóa tài khoản của chính mình (AC-03)
+        await using (var selfDeleteCtx = db.NewContext())
+        {
+            var selfRes = await CreateSut(selfDeleteCtx, admin.Id).DeleteAsync(admin.Id, CancellationToken.None);
+            Assert.False(selfRes.IsSuccess);
+            Assert.Equal(AdminUserError.SelfDeleteForbidden, selfRes.Error);
+        }
+
+        // 2. Chặn xóa Admin đang hoạt động cuối cùng
+        await using (var lastAdminCtx = db.NewContext())
+        {
+            var lastAdminRes = await CreateSut(lastAdminCtx, Guid.NewGuid()).DeleteAsync(admin.Id, CancellationToken.None);
+            Assert.False(lastAdminRes.IsSuccess);
+            Assert.Equal(AdminUserError.LastAdminProtected, lastAdminRes.Error);
+        }
+
+        // 3. Xóa mềm tài khoản học viên -> Status = Deleted, thu hồi toàn bộ Refresh Token và ghi DELETE_USER
+        await using (var deleteCtx = db.NewContext())
+        {
+            var delRes = await CreateSut(deleteCtx, admin.Id).DeleteAsync(learner.Id, CancellationToken.None);
+            Assert.True(delRes.IsSuccess);
+            Assert.Equal(UserStatus.Deleted, delRes.Value!.Status);
+        }
+
+        // 4. Gọi xóa lặp lại trên tài khoản đã xóa -> UserDeleted
+        await using (var duplicateDeleteCtx = db.NewContext())
+        {
+            var dupRes = await CreateSut(duplicateDeleteCtx, admin.Id).DeleteAsync(learner.Id, CancellationToken.None);
+            Assert.False(dupRes.IsSuccess);
+            Assert.Equal(AdminUserError.UserDeleted, dupRes.Error);
+        }
+
+        await using var verifyCtx = db.NewContext();
+        var deletedLearner = await verifyCtx.Users.SingleAsync(u => u.Id == learner.Id);
+        Assert.Equal(UserStatus.Deleted, deletedLearner.Status);
+        Assert.Equal(FixedNow.UtcDateTime, deletedLearner.DeletedAt);
+
+        var verifyTokens = CreateTokenService(verifyCtx);
+        Assert.Equal(AuthError.InvalidRefreshToken, (await verifyTokens.RefreshAsync(learnerRefresh1, CancellationToken.None)).Error);
+        Assert.Equal(AuthError.InvalidRefreshToken, (await verifyTokens.RefreshAsync(learnerRefresh2, CancellationToken.None)).Error);
+        Assert.True((await verifyTokens.RefreshAsync(adminRefresh, CancellationToken.None)).IsSuccess);
+
+        var audit = await verifyCtx.AuditLogs.SingleAsync();
+        Assert.Equal("DELETE_USER", audit.Action);
+        Assert.Equal("User", audit.EntityType);
+        Assert.Equal(learner.Id.ToString(), audit.EntityId);
+        Assert.Contains("\"revokedRefreshTokens\":2", audit.DetailsJson, StringComparison.Ordinal);
+    }
 }

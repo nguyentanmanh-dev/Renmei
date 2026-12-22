@@ -3,7 +3,8 @@ namespace Renmei.Application.Features.Profile;
 public enum ProfileError
 {
     Unauthorized,
-    InvalidInput
+    InvalidInput,
+    AdminSelfDeleteForbidden
 }
 
 public sealed record ProfileResult<T>(

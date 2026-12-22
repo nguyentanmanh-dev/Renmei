@@ -2,6 +2,7 @@ using Microsoft.AspNetCore.Components.Authorization;
 using Microsoft.Extensions.Options;
 using Renmei.AdminWeb.Auth;
 using Renmei.AdminWeb.Configuration;
+using Renmei.AdminWeb.Users;
 
 namespace Renmei.AdminWeb;
 
@@ -25,6 +26,8 @@ public static class DependencyInjection
 
         services.AddScoped<IAdminSessionStorage, ProtectedBrowserAdminSessionStorage>();
         services.AddScoped<IAdminAuthService, AdminAuthService>();
+        services.AddScoped<IAdminUsersClient, AdminUsersClient>();
+        services.AddScoped<AdminUserManagementState>();
         services.AddScoped<AdminAuthenticationStateProvider>();
         services.AddScoped<AuthenticationStateProvider>(sp =>
             sp.GetRequiredService<AdminAuthenticationStateProvider>());

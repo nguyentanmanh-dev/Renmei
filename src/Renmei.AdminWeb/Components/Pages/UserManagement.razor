@@ -5,10 +5,6 @@
 
 <AdminRoleGuard Policy="@AdminAuthorizationPolicies.AdminOnly">
     <div class="surface-card" data-testid="page-user-management">
-        <span class="role-badge role-badge-admin">Policy: AdminOnly</span>
-        <h1 style="margin: 0.5rem 0;">Quản lý Người dùng &amp; Phân quyền (FR-011)</h1>
-        <p style="color: #475569; margin: 0;">
-            Phân hệ quản trị tài khoản, phân quyền User/Editor/Admin và khóa tài khoản vi phạm qua <code>/api/v1/admin/users</code> (tự động chặn Admin tự khóa hoặc tự hạ quyền).
-        </p>
+        <UserManagementPanel />
     </div>
 </AdminRoleGuard>
