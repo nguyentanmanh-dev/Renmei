@@ -83,6 +83,16 @@ public sealed class FluentValidatorsTests
 
         var usersValidator = new ListAdminUsersRequestValidator();
         Assert.False(usersValidator.Validate(new ListAdminUsersRequest { Page = 0, PageSize = 500 }).IsValid);
+        Assert.False(usersValidator.Validate(new ListAdminUsersRequest { Role = "SuperRoot" }).IsValid);
+        Assert.False(usersValidator.Validate(new ListAdminUsersRequest { Q = new string('q', 101) }).IsValid);
+        Assert.True(usersValidator.Validate(new ListAdminUsersRequest
+        {
+            Page = 1,
+            PageSize = 20,
+            Status = UserStatus.Locked,
+            Role = "Editor",
+            Q = "renmei.vn"
+        }).IsValid);
 
         var auditValidator = new ListAuditLogsRequestValidator();
         Assert.False(auditValidator.Validate(new ListAuditLogsRequest

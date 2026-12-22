@@ -102,6 +102,99 @@ public sealed class AuthorizationIntegrationTests
         var rolesProblem = await selfRolesResp.Content.ReadFromJsonAsync<ProblemDetails>(TestWebApiHost.JsonOptions);
         Assert.NotNull(rolesProblem);
         Assert.Equal("admin-self-role-change-forbidden", rolesProblem.Type);
+
+        var selfAdminDeleteResp = await host.Client.SendAsync(TestWebApiHost.WithBearer(
+            HttpMethod.Delete,
+            $"/api/v1/admin/users/{admin.Id}",
+            adminAuth.AccessToken));
+
+        Assert.Equal(HttpStatusCode.Conflict, selfAdminDeleteResp.StatusCode);
+        var adminDeleteProblem = await selfAdminDeleteResp.Content.ReadFromJsonAsync<ProblemDetails>(TestWebApiHost.JsonOptions);
+        Assert.NotNull(adminDeleteProblem);
+        Assert.Equal("admin-self-delete-forbidden", adminDeleteProblem.Type);
+
+        var selfMeDeleteResp = await host.Client.SendAsync(TestWebApiHost.WithBearer(
+            HttpMethod.Delete,
+            "/api/v1/me",
+            adminAuth.AccessToken));
+
+        Assert.Equal(HttpStatusCode.Conflict, selfMeDeleteResp.StatusCode);
+        var meDeleteProblem = await selfMeDeleteResp.Content.ReadFromJsonAsync<ProblemDetails>(TestWebApiHost.JsonOptions);
+        Assert.NotNull(meDeleteProblem);
+        Assert.Equal("admin-self-delete-forbidden", meDeleteProblem.Type);
+    }
+
+    [Fact]
+    [Trait("Requirement", "FR-011")]
+    [Trait("Requirement", "FR-013")]
+    public async Task Admin_users_filtering_unlock_and_soft_delete_revoke_refresh_tokens_over_http()
+    {
+        await using var host = await TestWebApiHost.StartAsync();
+        const string password = "StrongPassword#2026";
+        await host.SeedUserAsync("admin@renmei.vn", password, RoleIds.Admin);
+        var learnerA = await host.SeedUserAsync("violator@renmei.vn", password, RoleIds.User);
+        var learnerB = await host.SeedUserAsync("selfdelete@renmei.vn", password, RoleIds.User);
+
+        var adminAuth = await host.LoginAsync("admin@renmei.vn", password);
+        var learnerAAuth = await host.LoginAsync("violator@renmei.vn", password);
+        var learnerBAuth = await host.LoginAsync("selfdelete@renmei.vn", password);
+
+        // 1. Khóa rồi lọc danh sách trạng thái Locked + từ khóa violator
+        var lockResp = await host.Client.SendAsync(TestWebApiHost.WithBearer(
+            HttpMethod.Patch,
+            $"/api/v1/admin/users/{learnerA.Id}/status",
+            adminAuth.AccessToken,
+            JsonContent.Create(new { status = "Locked" })));
+        Assert.Equal(HttpStatusCode.OK, lockResp.StatusCode);
+
+        var filteredResp = await host.Client.SendAsync(TestWebApiHost.WithBearer(
+            HttpMethod.Get,
+            "/api/v1/admin/users?status=Locked&role=User&q=violator",
+            adminAuth.AccessToken));
+        Assert.Equal(HttpStatusCode.OK, filteredResp.StatusCode);
+        using (var doc = JsonDocument.Parse(await filteredResp.Content.ReadAsStringAsync()))
+        {
+            Assert.Equal(1, doc.RootElement.GetProperty("totalItems").GetInt32());
+            Assert.Equal("Locked", doc.RootElement.GetProperty("items")[0].GetProperty("status").GetString());
+        }
+
+        // Refresh Token cũ của learnerA đã bị thu hồi ngay khi khóa (AC-01)
+        var refreshWhileLocked = await host.Client.PostAsJsonAsync(
+            "/api/v1/auth/refresh",
+            new RefreshRequest(learnerAAuth.RefreshToken));
+        Assert.Equal(HttpStatusCode.Unauthorized, refreshWhileLocked.StatusCode);
+
+        // 2. Mở khóa -> learnerA đăng nhập lại được bình thường, sau đó Admin xóa mềm qua DELETE /api/v1/admin/users/{id}
+        var unlockResp = await host.Client.SendAsync(TestWebApiHost.WithBearer(
+            HttpMethod.Patch,
+            $"/api/v1/admin/users/{learnerA.Id}/status",
+            adminAuth.AccessToken,
+            JsonContent.Create(new { status = "Active" })));
+        Assert.Equal(HttpStatusCode.OK, unlockResp.StatusCode);
+
+        var reloginA = await host.LoginAsync("violator@renmei.vn", password);
+        var adminDeleteResp = await host.Client.SendAsync(TestWebApiHost.WithBearer(
+            HttpMethod.Delete,
+            $"/api/v1/admin/users/{learnerA.Id}",
+            adminAuth.AccessToken));
+        Assert.Equal(HttpStatusCode.OK, adminDeleteResp.StatusCode);
+
+        var refreshAfterAdminDelete = await host.Client.PostAsJsonAsync(
+            "/api/v1/auth/refresh",
+            new RefreshRequest(reloginA.RefreshToken));
+        Assert.Equal(HttpStatusCode.Unauthorized, refreshAfterAdminDelete.StatusCode);
+
+        // 3. Học viên thường (không phải Admin) tự xóa qua DELETE /api/v1/me -> 202 Accepted + thu hồi Refresh Token
+        var learnerSelfDeleteResp = await host.Client.SendAsync(TestWebApiHost.WithBearer(
+            HttpMethod.Delete,
+            "/api/v1/me",
+            learnerBAuth.AccessToken));
+        Assert.Equal(HttpStatusCode.Accepted, learnerSelfDeleteResp.StatusCode);
+
+        var refreshAfterSelfDelete = await host.Client.PostAsJsonAsync(
+            "/api/v1/auth/refresh",
+            new RefreshRequest(learnerBAuth.RefreshToken));
+        Assert.Equal(HttpStatusCode.Unauthorized, refreshAfterSelfDelete.StatusCode);
     }
 
     [Fact]

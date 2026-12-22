@@ -129,6 +129,32 @@ public sealed class UserDomainTests
     }
 
     [Fact]
+    [Trait("Requirement", "FR-011")]
+    public void DeleteByAdmin_soft_deletes_other_account_and_blocks_self_delete_already_deleted_or_empty_actor()
+    {
+        var admin = new User("admin@renmei.vn", "hash", "Admin", FixedNow, emailConfirmed: true);
+        admin.AddRole(RoleIds.Admin);
+
+        var selfEx = Assert.Throws<DomainException>(() => admin.DeleteByAdmin(admin.Id, FixedNow));
+        Assert.Equal("admin-self-delete-forbidden", selfEx.Code);
+        Assert.Equal(UserStatus.Active, admin.Status);
+        Assert.Null(admin.DeletedAt);
+
+        var learner = new User("learner@renmei.vn", "hash", "Learner", FixedNow, emailConfirmed: true);
+        learner.AddRole(RoleIds.User);
+
+        var emptyActorEx = Assert.Throws<DomainException>(() => learner.DeleteByAdmin(Guid.Empty, FixedNow));
+        Assert.Equal("admin-actor-required", emptyActorEx.Code);
+
+        learner.DeleteByAdmin(admin.Id, FixedNow);
+        Assert.Equal(UserStatus.Deleted, learner.Status);
+        Assert.Equal(FixedNow, learner.DeletedAt);
+
+        var alreadyDeletedEx = Assert.Throws<DomainException>(() => learner.DeleteByAdmin(admin.Id, FixedNow.AddMinutes(5)));
+        Assert.Equal("user-deleted", alreadyDeletedEx.Code);
+    }
+
+    [Fact]
     [Trait("Requirement", "FR-001")]
     [Trait("Requirement", "NFR-002")]
     public void Constructor_guards_required_fields_and_ChangePasswordHash_validates_non_empty_hash()

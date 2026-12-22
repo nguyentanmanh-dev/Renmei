@@ -8,6 +8,7 @@ public enum AdminUserError
     NotFound,
     ActorRequired,
     SelfLockForbidden,
+    SelfDeleteForbidden,
     SelfRoleChangeForbidden,
     LastAdminProtected,
     UserDeleted,
@@ -27,6 +28,13 @@ public sealed class ListAdminUsersRequest
 
     [Range(1, 100)]
     public int PageSize { get; init; } = 20;
+
+    public UserStatus? Status { get; init; }
+
+    public string? Role { get; init; }
+
+    [MaxLength(100)]
+    public string? Q { get; init; }
 }
 
 public sealed record UpdateUserRolesRequest(

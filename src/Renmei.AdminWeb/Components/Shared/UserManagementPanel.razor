@@ -1,0 +1,470 @@
+@using System.Globalization
+@using Microsoft.Extensions.DependencyInjection
+@inject IServiceProvider Services
+
+@if (_state is null)
+{
+    <div role="status" data-testid="users-service-unconfigured">
+        Phân hệ Quản lý Người dùng đang sẵn sàng kết nối dịch vụ API.
+    </div>
+}
+else
+{
+    <div class="page-header-row">
+        <div>
+            <span class="role-badge role-badge-admin">Policy: AdminOnly</span>
+            <h1 style="margin: 0.45rem 0 0.25rem; font-size: 1.35rem;">Quản lý Người dùng &amp; An toàn Tài khoản (FR-011)</h1>
+            <p style="color: #475569; margin: 0; font-size: 0.9rem;">
+                Danh sách tài khoản hệ thống, Khóa / Mở khóa (thu hồi toàn bộ Refresh Token khi khóa — AC-01), phân quyền và bảo vệ tài khoản Admin đang đăng nhập (AC-03).
+            </p>
+        </div>
+        <div class="header-actions">
+            <span class="role-badge role-badge-user" data-testid="users-total-count">
+                Tổng: @_state.TotalItems tài khoản
+            </span>
+            <button type="button"
+                    class="btn btn-outline btn-sm"
+                    disabled="@(_state.IsLoading || _state.IsMutating)"
+                    data-testid="btn-refresh-users"
+                    @onclick="HandleRefreshAsync">
+                @(_state.IsLoading ? "Đang tải..." : "Làm mới")
+            </button>
+        </div>
+    </div>
+
+    <div class="filter-toolbar" data-testid="users-filter-toolbar">
+        <div class="filter-field filter-field-grow">
+            <label class="form-label" for="users-search-q">Tìm kiếm Email / Tên hiển thị</label>
+            <input id="users-search-q"
+                   type="search"
+                   class="form-control"
+                   placeholder="Nhập email hoặc tên người dùng..."
+                   maxlength="100"
+                   data-testid="input-search-users"
+                   @bind="_state.SearchText"
+                   @bind:event="oninput" />
+        </div>
+
+        <div class="filter-field">
+            <label class="form-label" for="users-filter-status">Trạng thái</label>
+            <select id="users-filter-status"
+                    class="form-control"
+                    data-testid="select-filter-status"
+                    @bind="_state.StatusFilter">
+                <option value="">Tất cả trạng thái</option>
+                <option value="@AdminUserStatuses.Active">Active (Đang hoạt động)</option>
+                <option value="@AdminUserStatuses.Locked">Locked (Đã khóa)</option>
+                <option value="@AdminUserStatuses.Deleted">Deleted (Đã xóa mềm)</option>
+            </select>
+        </div>
+
+        <div class="filter-field">
+            <label class="form-label" for="users-filter-role">Vai trò</label>
+            <select id="users-filter-role"
+                    class="form-control"
+                    data-testid="select-filter-role"
+                    @bind="_state.RoleFilter">
+                <option value="">Tất cả vai trò</option>
+                <option value="@AdminRoleCatalog.AdminRoleName">Admin</option>
+                <option value="@AdminRoleCatalog.EditorRoleName">Editor</option>
+                <option value="@AdminRoleCatalog.UserRoleName">User</option>
+            </select>
+        </div>
+
+        <div class="filter-field filter-field-compact">
+            <label class="form-label" for="users-page-size">Mỗi trang</label>
+            <select id="users-page-size"
+                    class="form-control"
+                    data-testid="select-page-size"
+                    @bind="_state.PageSize">
+                <option value="10">10</option>
+                <option value="20">20</option>
+                <option value="50">50</option>
+            </select>
+        </div>
+
+        <div class="filter-buttons">
+            <button type="button"
+                    class="btn btn-primary"
+                    disabled="@(_state.IsLoading || _state.IsMutating)"
+                    data-testid="btn-apply-filter"
+                    @onclick="HandleApplyFiltersAsync">
+                Lọc
+            </button>
+            <button type="button"
+                    class="btn btn-outline"
+                    disabled="@(_state.IsLoading || _state.IsMutating)"
+                    data-testid="btn-reset-filter"
+                    @onclick="HandleResetFiltersAsync">
+                Đặt lại
+            </button>
+        </div>
+    </div>
+
+    @if (!string.IsNullOrWhiteSpace(_state.SuccessMessage))
+    {
+        <div class="alert-success" role="status" data-testid="users-success-alert">
+            @_state.SuccessMessage
+        </div>
+    }
+
+    @if (!string.IsNullOrWhiteSpace(_state.ErrorMessage))
+    {
+        <div class="alert-danger" role="alert" data-testid="users-error-alert">
+            <strong>Lỗi nghiệp vụ:</strong> @_state.ErrorMessage
+            @if (!string.IsNullOrWhiteSpace(_state.ErrorCode))
+            {
+                <code style="margin-left: 0.4rem;">(@_state.ErrorCode)</code>
+            }
+        </div>
+    }
+
+    @if (_state.PendingAction is { } pending)
+    {
+        <section class="action-dialog-panel" role="dialog" aria-modal="true" data-testid="modal-confirm-user-action">
+            @if (pending.Kind == AdminUserActionKind.Lock)
+            {
+                <h2 class="dialog-title">Xác nhận Khóa tài khoản (Lock — AC-01)</h2>
+                <p class="dialog-body">
+                    Bạn sắp khóa tài khoản <strong>@pending.TargetUser.Email</strong>
+                    (@pending.TargetUser.EffectiveDisplayName). Hệ thống sẽ chuyển <code>Status</code> sang
+                    <code>Locked</code>, lập tức <strong>thu hồi toàn bộ Refresh Token đang hoạt động</strong> của tài khoản này và ghi nhật ký <code>LOCK_USER</code> vào <code>AuditLogs</code>.
+                </p>
+            }
+            else if (pending.Kind == AdminUserActionKind.Unlock)
+            {
+                <h2 class="dialog-title">Xác nhận Mở khóa tài khoản (Unlock)</h2>
+                <p class="dialog-body">
+                    Bạn sắp kích hoạt lại tài khoản <strong>@pending.TargetUser.Email</strong>.
+                    Hệ thống sẽ chuyển <code>Status</code> về <code>Active</code> và ghi nhật ký <code>UNLOCK_USER</code> vào <code>AuditLogs</code>.
+                </p>
+            }
+            else
+            {
+                <h2 class="dialog-title">Xác nhận Xóa mềm tài khoản (Soft Delete)</h2>
+                <p class="dialog-body">
+                    Bạn sắp xóa mềm tài khoản <strong>@pending.TargetUser.Email</strong>.
+                    Hệ thống sẽ chuyển <code>Status</code> sang <code>Deleted</code>, lập tức <strong>thu hồi toàn bộ Refresh Token đang hoạt động</strong> và ghi nhật ký <code>DELETE_USER</code> vào <code>AuditLogs</code>.
+                </p>
+            }
+
+            <div class="dialog-actions">
+                <button type="button"
+                        class="btn @(pending.Kind == AdminUserActionKind.Unlock ? "btn-primary" : "btn-danger")"
+                        disabled="@_state.IsMutating"
+                        data-testid="btn-confirm-action"
+                        @onclick="HandleConfirmPendingActionAsync">
+                    @(pending.Kind switch
+                    {
+                        AdminUserActionKind.Lock => _state.IsMutating ? "Đang khóa..." : "Xác nhận Khóa (Lock)",
+                        AdminUserActionKind.Unlock => _state.IsMutating ? "Đang mở khóa..." : "Xác nhận Mở khóa (Unlock)",
+                        _ => _state.IsMutating ? "Đang xóa..." : "Xác nhận Xóa mềm"
+                    })
+                </button>
+                <button type="button"
+                        class="btn btn-outline"
+                        disabled="@_state.IsMutating"
+                        data-testid="btn-cancel-action"
+                        @onclick="HandleCancelPendingAction">
+                    Hủy bỏ
+                </button>
+            </div>
+        </section>
+    }
+
+    @if (_state.RoleDraft is { } draft)
+    {
+        <section class="action-dialog-panel" role="dialog" aria-modal="true" data-testid="modal-edit-roles">
+            <h2 class="dialog-title">Phân quyền tài khoản: @draft.TargetUser.Email</h2>
+            <p class="dialog-body">
+                Chọn vai trò cho người dùng (áp dụng ngay từ lượt cấp/làm mới JWT kế tiếp — FR-011 AC-02):
+            </p>
+            <div class="role-checkbox-row">
+                <label class="role-checkbox-item">
+                    <input type="checkbox"
+                           data-testid="chk-role-user"
+                           @bind="draft.IncludeUser" />
+                    <span><strong>User</strong> (Học viên)</span>
+                </label>
+                <label class="role-checkbox-item">
+                    <input type="checkbox"
+                           data-testid="chk-role-editor"
+                           @bind="draft.IncludeEditor" />
+                    <span><strong>Editor</strong> (Biên tập học liệu)</span>
+                </label>
+                <label class="role-checkbox-item">
+                    <input type="checkbox"
+                           data-testid="chk-role-admin"
+                           @bind="draft.IncludeAdmin" />
+                    <span><strong>Admin</strong> (Quản trị hệ thống)</span>
+                </label>
+            </div>
+            <div class="dialog-actions">
+                <button type="button"
+                        class="btn btn-primary"
+                        disabled="@_state.IsMutating"
+                        data-testid="btn-save-roles"
+                        @onclick="HandleSaveRolesAsync">
+                    @(_state.IsMutating ? "Đang lưu..." : "Lưu phân quyền")
+                </button>
+                <button type="button"
+                        class="btn btn-outline"
+                        disabled="@_state.IsMutating"
+                        data-testid="btn-cancel-roles"
+                        @onclick="HandleCancelRoleEditor">
+                    Hủy bỏ
+                </button>
+            </div>
+        </section>
+    }
+
+    <div class="data-table-wrapper">
+        <table class="data-table" data-testid="users-table">
+            <thead>
+                <tr>
+                    <th>Tài khoản</th>
+                    <th>Trình độ</th>
+                    <th>Vai trò</th>
+                    <th>Trạng thái</th>
+                    <th>Ngày tạo (UTC)</th>
+                    <th style="text-align: right;">Thao tác quản trị</th>
+                </tr>
+            </thead>
+            <tbody>
+                @if (_state.IsLoading && _state.Items.Count == 0)
+                {
+                    <tr>
+                        <td colspan="6" class="table-empty-cell" data-testid="users-loading-row">
+                            Đang tải danh sách người dùng từ máy chủ...
+                        </td>
+                    </tr>
+                }
+                else if (_state.Items.Count == 0)
+                {
+                    <tr>
+                        <td colspan="6" class="table-empty-cell" data-testid="users-empty-row">
+                            Không tìm thấy tài khoản nào khớp với bộ lọc hiện tại.
+                        </td>
+                    </tr>
+                }
+                else
+                {
+                    @foreach (var item in _state.Items)
+                    {
+                        var isSelf = _state.IsSelf(item.Id);
+                        var rowClass = isSelf
+                            ? "row-self-account"
+                            : item.IsDeleted
+                                ? "row-deleted"
+                                : string.Empty;
+
+                        <tr class="@rowClass" data-testid="@($"user-row-{item.Id:D}")">
+                            <td>
+                                <div class="cell-primary">
+                                    <span>@item.Email</span>
+                                    @if (isSelf)
+                                    {
+                                        <span class="self-badge" data-testid="badge-self-account">Tài khoản của bạn</span>
+                                    }
+                                </div>
+                                <div class="cell-secondary">@item.EffectiveDisplayName</div>
+                            </td>
+                            <td>
+                                <span class="role-badge role-badge-user">@item.JlptLevelLabel</span>
+                            </td>
+                            <td>
+                                <div class="badge-group">
+                                    @foreach (var role in item.Roles)
+                                    {
+                                        var badgeClass = string.Equals(role, AdminRoleCatalog.AdminRoleName, StringComparison.OrdinalIgnoreCase)
+                                            ? "role-badge role-badge-admin"
+                                            : string.Equals(role, AdminRoleCatalog.EditorRoleName, StringComparison.OrdinalIgnoreCase)
+                                                ? "role-badge role-badge-editor"
+                                                : "role-badge role-badge-user";
+                                        <span class="@badgeClass">@role</span>
+                                    }
+                                </div>
+                            </td>
+                            <td>
+                                <span class="@GetStatusBadgeClass(item.Status)"
+                                      data-testid="@($"status-badge-{item.Id:D}")">
+                                    @item.Status
+                                </span>
+                            </td>
+                            <td class="cell-secondary">
+                                @item.CreatedAt.ToUniversalTime().ToString("dd/MM/yyyy HH:mm", CultureInfo.InvariantCulture)
+                            </td>
+                            <td style="text-align: right;">
+                                @if (isSelf)
+                                {
+                                    <div class="row-actions" title="Chặn Admin tự khóa, tự xóa hoặc tự hạ quyền của chính mình (FR-011 AC-03)">
+                                        <button type="button"
+                                                class="btn btn-outline btn-sm"
+                                                disabled
+                                                data-testid="@($"btn-lock-{item.Id:D}")">
+                                            Khóa (Chặn AC-03)
+                                        </button>
+                                        <button type="button"
+                                                class="btn btn-outline btn-sm"
+                                                disabled
+                                                data-testid="@($"btn-roles-{item.Id:D}")">
+                                            Phân quyền
+                                        </button>
+                                        <button type="button"
+                                                class="btn btn-outline btn-sm"
+                                                disabled
+                                                data-testid="@($"btn-delete-{item.Id:D}")">
+                                            Xóa
+                                        </button>
+                                    </div>
+                                }
+                                else if (item.IsDeleted)
+                                {
+                                    <span class="cell-secondary" data-testid="@($"deleted-label-{item.Id:D}")">
+                                        Đã xóa mềm
+                                    </span>
+                                }
+                                else
+                                {
+                                    <div class="row-actions">
+                                        @if (item.IsActive)
+                                        {
+                                            <button type="button"
+                                                    class="btn btn-danger btn-sm"
+                                                    disabled="@_state.IsMutating"
+                                                    data-testid="@($"btn-lock-{item.Id:D}")"
+                                                    @onclick="@(() => _state.OpenLockConfirmation(item))">
+                                                Khóa (Lock)
+                                            </button>
+                                        }
+                                        else if (item.IsLocked)
+                                        {
+                                            <button type="button"
+                                                    class="btn btn-primary btn-sm"
+                                                    disabled="@_state.IsMutating"
+                                                    data-testid="@($"btn-unlock-{item.Id:D}")"
+                                                    @onclick="@(() => _state.OpenUnlockConfirmation(item))">
+                                                Mở khóa (Unlock)
+                                            </button>
+                                        }
+
+                                        <button type="button"
+                                                class="btn btn-outline btn-sm"
+                                                disabled="@_state.IsMutating"
+                                                data-testid="@($"btn-roles-{item.Id:D}")"
+                                                @onclick="@(() => _state.OpenRoleEditor(item))">
+                                            Phân quyền
+                                        </button>
+
+                                        <button type="button"
+                                                class="btn btn-outline-danger btn-sm"
+                                                disabled="@_state.IsMutating"
+                                                data-testid="@($"btn-delete-{item.Id:D}")"
+                                                @onclick="@(() => _state.OpenDeleteConfirmation(item))">
+                                            Xóa
+                                        </button>
+                                    </div>
+                                }
+                            </td>
+                        </tr>
+                    }
+                }
+            </tbody>
+        </table>
+    </div>
+
+    <div class="pagination-bar" data-testid="users-pagination">
+        <span class="cell-secondary">
+            Trang <strong>@_state.Page</strong> / <strong>@(Math.Max(1, _state.TotalPages))</strong>
+            (Hiển thị @_state.Items.Count / @_state.TotalItems tài khoản)
+        </span>
+        <div class="row-actions">
+            <button type="button"
+                    class="btn btn-outline btn-sm"
+                    disabled="@(!_state.HasPreviousPage || _state.IsLoading || _state.IsMutating)"
+                    data-testid="btn-prev-page"
+                    @onclick="@(() => _state.LoadPageAsync(_state.Page - 1))">
+                ← Trang trước
+            </button>
+            <button type="button"
+                    class="btn btn-outline btn-sm"
+                    disabled="@(!_state.HasNextPage || _state.IsLoading || _state.IsMutating)"
+                    data-testid="btn-next-page"
+                    @onclick="@(() => _state.LoadPageAsync(_state.Page + 1))">
+                Trang sau →
+            </button>
+        </div>
+    </div>
+}
+
+@code {
+    [Parameter]
+    public AdminUserManagementState? StateOverride { get; set; }
+
+    [Parameter]
+    public bool AutoInitialize { get; set; } = true;
+
+    [CascadingParameter]
+    private Task<AuthenticationState>? AuthenticationStateTask { get; set; }
+
+    private AdminUserManagementState? _state;
+
+    protected override async Task OnInitializedAsync()
+    {
+        _state = StateOverride ?? Services.GetService<AdminUserManagementState>();
+        if (_state is null || !AutoInitialize)
+        {
+            return;
+        }
+
+        Guid? claimUserId = null;
+        if (AuthenticationStateTask is not null)
+        {
+            var authState = await AuthenticationStateTask;
+            var sub = authState.User.FindFirst("sub")?.Value
+                      ?? authState.User.FindFirst(ClaimTypes.NameIdentifier)?.Value;
+            if (Guid.TryParse(sub, out var parsed))
+            {
+                claimUserId = parsed;
+            }
+        }
+
+        await _state.InitializeAsync(claimUserId);
+    }
+
+    private Task HandleRefreshAsync()
+        => _state is null ? Task.CompletedTask : _state.LoadPageAsync(_state.Page);
+
+    private Task HandleApplyFiltersAsync()
+        => _state is null ? Task.CompletedTask : _state.ApplyFiltersAsync();
+
+    private Task HandleResetFiltersAsync()
+        => _state is null ? Task.CompletedTask : _state.ResetFiltersAsync();
+
+    private Task HandleConfirmPendingActionAsync()
+        => _state is null ? Task.CompletedTask : _state.ConfirmPendingActionAsync();
+
+    private void HandleCancelPendingAction()
+        => _state?.CancelPendingAction();
+
+    private Task HandleSaveRolesAsync()
+        => _state is null ? Task.CompletedTask : _state.SaveRolesAsync();
+
+    private void HandleCancelRoleEditor()
+        => _state?.CancelRoleEditor();
+
+    private static string GetStatusBadgeClass(string? status)
+    {
+        if (string.Equals(status, AdminUserStatuses.Active, StringComparison.OrdinalIgnoreCase))
+        {
+            return "status-badge status-badge-active";
+        }
+
+        if (string.Equals(status, AdminUserStatuses.Locked, StringComparison.OrdinalIgnoreCase))
+        {
+            return "status-badge status-badge-locked";
+        }
+
+        return "status-badge status-badge-deleted";
+    }
+}

@@ -49,6 +49,18 @@ public sealed class AdminUserController(IAdminUserService service) : ControllerB
         return res.IsSuccess ? Ok(res.Value) : MapError(res);
     }
 
+    [HttpDelete("{id:guid}", Name = "adminDeleteUser")]
+    [ProducesResponseType<AdminUserDto>(StatusCodes.Status200OK)]
+    [ProducesResponseType(StatusCodes.Status404NotFound)]
+    [ProducesResponseType(StatusCodes.Status409Conflict)]
+    public async Task<ActionResult<AdminUserDto>> Delete(
+        Guid id,
+        CancellationToken ct)
+    {
+        var res = await service.DeleteAsync(id, ct);
+        return res.IsSuccess ? Ok(res.Value) : MapError(res);
+    }
+
     private ActionResult MapError<T>(AdminUserResult<T> res) => res.Error switch
     {
         AdminUserError.NotFound => Problem(
@@ -66,6 +78,11 @@ public sealed class AdminUserController(IAdminUserService service) : ControllerB
             type: "admin-self-lock-forbidden",
             title: "Administrators cannot lock or change the status of their own account.",
             detail: res.Detail),
+        AdminUserError.SelfDeleteForbidden => Problem(
+            statusCode: StatusCodes.Status409Conflict,
+            type: "admin-self-delete-forbidden",
+            title: "Administrators cannot delete their own account.",
+            detail: res.Detail),
         AdminUserError.SelfRoleChangeForbidden => Problem(
             statusCode: StatusCodes.Status409Conflict,
             type: "admin-self-role-change-forbidden",
@@ -74,7 +91,7 @@ public sealed class AdminUserController(IAdminUserService service) : ControllerB
         AdminUserError.LastAdminProtected => Problem(
             statusCode: StatusCodes.Status409Conflict,
             type: "admin-last-active-protected",
-            title: "The last active administrator cannot be locked or demoted.",
+            title: "The last active administrator cannot be locked, deleted, or demoted.",
             detail: res.Detail),
         AdminUserError.UserDeleted => Problem(
             statusCode: StatusCodes.Status409Conflict,

@@ -158,6 +158,28 @@ public class User
         DeletedAt = StudyDateResolver.NormalizeToUtc(nowUtc);
     }
 
+    public void DeleteByAdmin(Guid actorUserId, DateTime nowUtc)
+    {
+        if (actorUserId == Guid.Empty)
+        {
+            throw new DomainException("admin-actor-required", "Administrator identity is required.");
+        }
+
+        if (Id == actorUserId)
+        {
+            throw new DomainException(
+                "admin-self-delete-forbidden",
+                "Administrators cannot delete their own account.");
+        }
+
+        if (Status == UserStatus.Deleted)
+        {
+            throw new DomainException("user-deleted", "User account is already deleted.");
+        }
+
+        SoftDelete(actorUserId, nowUtc);
+    }
+
     public TimeOnly? PreferredStudyTime { get; private set; }
 
     public int EffectiveJlptLevel => CurrentLevel ?? DefaultStarterJlptLevel;

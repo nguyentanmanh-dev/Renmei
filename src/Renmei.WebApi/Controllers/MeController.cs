@@ -115,4 +115,36 @@ public sealed class MeController(
                 detail: res.Detail)
         };
     }
+
+    [HttpDelete(Name = "deleteMyAccount")]
+    [ProducesResponseType(StatusCodes.Status202Accepted)]
+    [ProducesResponseType(StatusCodes.Status401Unauthorized)]
+    [ProducesResponseType(StatusCodes.Status409Conflict)]
+    public async Task<IActionResult> DeleteMyAccount(CancellationToken ct)
+    {
+        if (profileService is null)
+        {
+            throw new InvalidOperationException("IUserProfileService is required for DeleteMyAccount.");
+        }
+
+        var res = await profileService.DeleteMyAccountAsync(ct);
+        if (res.IsSuccess)
+        {
+            return Accepted();
+        }
+
+        return res.Error switch
+        {
+            ProfileError.AdminSelfDeleteForbidden => Problem(
+                statusCode: StatusCodes.Status409Conflict,
+                type: "admin-self-delete-forbidden",
+                title: "Administrators cannot delete their own account.",
+                detail: res.Detail),
+            _ => Problem(
+                statusCode: StatusCodes.Status401Unauthorized,
+                type: "auth-unauthorized",
+                title: "Authenticated active user account is required.",
+                detail: res.Detail)
+        };
+    }
 }

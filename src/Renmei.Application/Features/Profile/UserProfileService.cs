@@ -4,6 +4,8 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
 using Renmei.Application.Abstractions;
 using Renmei.Application.Features.Auth;
+using Renmei.Domain.Enums;
+using Renmei.Domain.Exceptions;
 using Renmei.Domain.Learning;
 
 namespace Renmei.Application.Features.Profile;
@@ -13,7 +15,8 @@ public sealed class UserProfileService(
     ICurrentUser currentUser,
     ILogger<UserProfileService> logger,
     TimeProvider? clock = null,
-    IValidator<UpdateProfileRequest>? validator = null) : IUserProfileService
+    IValidator<UpdateProfileRequest>? validator = null,
+    IRefreshTokenStore? refreshTokenStore = null) : IUserProfileService
 {
     private readonly TimeProvider _clock = clock ?? TimeProvider.System;
     private readonly IValidator<UpdateProfileRequest> _validator = validator ?? new UpdateProfileRequestValidator();
@@ -121,5 +124,49 @@ public sealed class UserProfileService(
         return profile is null
             ? new(default, ProfileError.Unauthorized, "User account is inactive or not found.")
             : new(profile);
+    }
+
+    public async Task<ProfileResult<bool>> DeleteMyAccountAsync(CancellationToken ct = default)
+    {
+        if (currentUser.UserId is not { } userId || userId == Guid.Empty)
+        {
+            return new(false, ProfileError.Unauthorized, "Authenticated user identity is required.");
+        }
+
+        var nowUtc = StudyDateResolver.NormalizeToUtc(_clock.GetUtcNow());
+
+        return await db.ExecuteInTransactionAsync<ProfileResult<bool>>(async token =>
+        {
+            var user = await db.Users
+                .Include(u => u.Roles)
+                .FirstOrDefaultAsync(u => u.Id == userId, token);
+
+            if (user is null || user.Status == UserStatus.Deleted)
+            {
+                return new(false, ProfileError.Unauthorized, "User account is inactive or not found.");
+            }
+
+            try
+            {
+                user.SoftDelete(userId, nowUtc);
+            }
+            catch (DomainException ex) when (ex.Code == "admin-self-delete-forbidden")
+            {
+                return new(false, ProfileError.AdminSelfDeleteForbidden, ex.Message);
+            }
+
+            var revokedCount = refreshTokenStore is not null
+                ? await refreshTokenStore.RevokeAllActiveAsync(user.Id, nowUtc, token)
+                : 0;
+
+            await db.SaveChangesAsync(token);
+
+            logger.LogInformation(
+                "Soft-deleted user account {UserId} via self-service (revokedRefreshTokens={RevokedCount}).",
+                userId,
+                revokedCount);
+
+            return new(true);
+        }, ct);
     }
 }

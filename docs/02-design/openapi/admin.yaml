@@ -325,6 +325,24 @@ paths:
       parameters:
         - $ref: '#/components/parameters/PageParam'
         - $ref: '#/components/parameters/PageSizeParam'
+        - name: status
+          in: query
+          required: false
+          schema:
+            type: string
+            enum: [Active, Locked, Deleted]
+        - name: role
+          in: query
+          required: false
+          schema:
+            type: string
+            enum: [User, Editor, Admin]
+        - name: q
+          in: query
+          required: false
+          schema:
+            type: string
+            maxLength: 100
       responses:
         '200':
           description: Danh sách tài khoản
@@ -421,6 +439,40 @@ paths:
           description: Cập nhật trạng thái thành công
         '400':
           $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+
+  /users/{id}:
+    delete:
+      operationId: adminDeleteUser
+      summary: Xóa mềm tài khoản người dùng và thu hồi toàn bộ Refresh Token (chặn Admin tự xóa AC-03)
+      tags:
+        - Admin User Management
+      x-requirements:
+        - FR-011
+        - FR-013
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: Xóa mềm tài khoản thành công
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/UserDto'
         '401':
           $ref: '#/components/responses/Unauthorized'
         '403':

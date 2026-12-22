@@ -17,7 +17,7 @@ Importer (CLI Pipeline: Kiểm tra bản quyền nguồn, đối chiếu Hán Vi
 ```
 
 ### Các dự án kiểm thử (`tests/`)
-- `Renmei.AdminWeb.Tests`: Kiểm thử cổng Quản trị Blazor (giải mã JWT, xoay vòng Refresh Token, chặn tài khoản `User` thường, render `AdminMainLayout`/`AdminNavMenu` và bảo vệ trang theo `EditorOrAdmin`/`AdminOnly`).
+- `Renmei.AdminWeb.Tests`: Kiểm thử cổng Quản trị Blazor (giải mã JWT, xoay vòng Refresh Token, chặn tài khoản `User` thường, render `AdminMainLayout`/`AdminNavMenu`, bảo vệ trang theo `EditorOrAdmin`/`AdminOnly`, và phân hệ Quản lý Người dùng `/users` — danh sách, lọc, xác nhận Lock/Unlock thu hồi Refresh Token, phân quyền & chặn tự khóa/tự xóa/tự hạ quyền `AC-03`).
 - `Renmei.Domain.Tests`: Kiểm thử bất biến thực thể `Kanji`, `User`, `UserStreak`, `PlacementQuestion`, `PlacementAttempt`, `PlacementPolicy`, `UserKanjiProgress`, `ReviewLog`, `ReviewQuality`, `Sm2Scheduler`, `StudyDateResolver`.
 - `Renmei.Application.Tests`: Kiểm thử dịch vụ `AuthService`, `TokenService`, `PlacementService`, `Sm2EngineService`, `DailyQueueService`, `KanjiQueryService`, `AdminKanjiService`, `AdminUserService`, `AuditLogQueryService`.
 - `Renmei.Infrastructure.Tests`: Kiểm thử `JwtAccessTokenGenerator`, `IdentityPasswordHasher` (`210k` vòng), `AdminSeeder`.

@@ -21,7 +21,41 @@ public sealed class AdminUserService(
     {
         ArgumentNullException.ThrowIfNull(request);
 
+        var roleMap = await db.Roles
+            .AsNoTracking()
+            .OrderBy(r => r.Id)
+            .ToDictionaryAsync(r => r.Id, r => r.Name, ct);
+
         var query = db.Users.AsNoTracking();
+
+        if (request.Status is { } statusFilter)
+        {
+            query = query.Where(u => u.Status == statusFilter);
+        }
+
+        if (!string.IsNullOrWhiteSpace(request.Role))
+        {
+            var normalizedRole = request.Role.Trim();
+            var matchedRoleIds = roleMap
+                .Where(kv => string.Equals(kv.Value, normalizedRole, StringComparison.OrdinalIgnoreCase))
+                .Select(kv => kv.Key)
+                .ToList();
+
+            query = matchedRoleIds.Count == 0
+                ? query.Where(_ => false)
+                : query.Where(u => u.Roles.Any(r => matchedRoleIds.Contains(r.RoleId)));
+        }
+
+        if (!string.IsNullOrWhiteSpace(request.Q))
+        {
+            var termLower = request.Q.Trim().ToLowerInvariant();
+#pragma warning disable CA1304, CA1311, CA1862
+            query = query.Where(u =>
+                u.Email.ToLower().Contains(termLower)
+                || (u.DisplayName != null && u.DisplayName.ToLower().Contains(termLower)));
+#pragma warning restore CA1304, CA1311, CA1862
+        }
+
         var total = await query.CountAsync(ct);
 
         var users = await query
@@ -31,11 +65,6 @@ public sealed class AdminUserService(
             .Skip((request.Page - 1) * request.PageSize)
             .Take(request.PageSize)
             .ToListAsync(ct);
-
-        var roleMap = await db.Roles
-            .AsNoTracking()
-            .OrderBy(r => r.Id)
-            .ToDictionaryAsync(r => r.Id, r => r.Name, ct);
 
         var items = users
             .Select(u => MapToDto(u, roleMap))
@@ -228,6 +257,86 @@ public sealed class AdminUserService(
         return new(MapToDto(user, roleMap));
     }
 
+    public async Task<AdminUserResult<AdminUserDto>> DeleteAsync(
+        Guid userId,
+        CancellationToken ct)
+    {
+        if (currentUser.UserId is not { } actorId || actorId == Guid.Empty)
+        {
+            return new(default, AdminUserError.ActorRequired, "Authenticated administrator identity is required.");
+        }
+
+        var user = await db.Users
+            .Include(u => u.Roles)
+            .FirstOrDefaultAsync(u => u.Id == userId, ct);
+
+        if (user is null)
+        {
+            return new(default, AdminUserError.NotFound, "User not found.");
+        }
+
+        if (user.Id == actorId)
+        {
+            return new(
+                default,
+                AdminUserError.SelfDeleteForbidden,
+                "Administrators cannot delete their own account.");
+        }
+
+        if (user.Status == UserStatus.Deleted)
+        {
+            return new(default, AdminUserError.UserDeleted, "User account is already deleted.");
+        }
+
+        if (user.HasRole(RoleIds.Admin))
+        {
+            var hasOtherActiveAdmin = await HasAnotherActiveAdminAsync(user.Id, ct);
+            if (!hasOtherActiveAdmin)
+            {
+                return new(default, AdminUserError.LastAdminProtected, "Cannot delete the last active administrator.");
+            }
+        }
+
+        var previousStatus = user.Status;
+        var nowUtc = _clock.GetUtcNow().UtcDateTime;
+
+        try
+        {
+            user.DeleteByAdmin(actorId, nowUtc);
+        }
+        catch (DomainException ex)
+        {
+            return MapDomainException(ex);
+        }
+
+        await db.ExecuteInTransactionAsync(async token =>
+        {
+            var revokedRefreshTokens = await refreshTokenStore.RevokeAllActiveAsync(user.Id, nowUtc, token);
+
+            AddAuditLog(
+                actorId,
+                "DELETE_USER",
+                user.Id,
+                new
+                {
+                    previousStatus = previousStatus.ToString(),
+                    newStatus = user.Status.ToString(),
+                    deletedAt = user.DeletedAt,
+                    revokedRefreshTokens
+                },
+                nowUtc);
+
+            return await db.SaveChangesAsync(token);
+        }, ct);
+
+        var roleMap = await db.Roles
+            .AsNoTracking()
+            .OrderBy(r => r.Id)
+            .ToDictionaryAsync(r => r.Id, r => r.Name, ct);
+
+        return new(MapToDto(user, roleMap));
+    }
+
     private Task<bool> HasAnotherActiveAdminAsync(Guid excludedUserId, CancellationToken ct)
         => db.Users
             .AsNoTracking()
@@ -270,6 +379,7 @@ public sealed class AdminUserService(
     private static AdminUserResult<AdminUserDto> MapDomainException(DomainException ex) => ex.Code switch
     {
         "admin-self-lock-forbidden" => new(default, AdminUserError.SelfLockForbidden, ex.Message),
+        "admin-self-delete-forbidden" => new(default, AdminUserError.SelfDeleteForbidden, ex.Message),
         "admin-self-role-change-forbidden" => new(default, AdminUserError.SelfRoleChangeForbidden, ex.Message),
         "user-deleted" => new(default, AdminUserError.UserDeleted, ex.Message),
         "user-roles-empty" => new(default, AdminUserError.InvalidRoles, ex.Message),
