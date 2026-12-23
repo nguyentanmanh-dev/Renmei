@@ -352,10 +352,6 @@ CREATE INDEX [IX_AuditLogs_CreatedAt] ON [AuditLogs]([CreatedAt]);
 CREATE INDEX [IX_AuditLogs_EntityType_EntityId] ON [AuditLogs]([EntityType], [EntityId]);
 GO
 
--- =============================================================================
--- PHẦN 2: CÁC BẢNG R1 DỰ KIẾN CÀI ĐẶT Ở CÁC TUẦN TIẾP THEO (FR-002, 004, 007, 012, 014, 015)
--- =============================================================================
-
 CREATE TABLE [DailyQueues] (
     [Id] uniqueidentifier NOT NULL PRIMARY KEY DEFAULT NEWID(),
     [UserId] uniqueidentifier NOT NULL,
@@ -417,6 +413,10 @@ CREATE TABLE [PlacementAttemptAnswers] (
     CONSTRAINT [FK_PlacementAttemptAnswers_PlacementOptions_SelectedOptionId] FOREIGN KEY ([SelectedOptionId]) REFERENCES [PlacementOptions]([Id])
 );
 GO
+
+-- =============================================================================
+-- PHẦN 2: CÁC BẢNG R1 DỰ KIẾN CÀI ĐẶT Ở THÁNG 4 (FR-007, 012, 015)
+-- =============================================================================
 
 CREATE TABLE [ChatScenarios] (
     [Id] int IDENTITY(1, 1) NOT NULL PRIMARY KEY,

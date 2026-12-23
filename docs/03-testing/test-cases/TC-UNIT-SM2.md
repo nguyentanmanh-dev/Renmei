@@ -2,7 +2,7 @@
 
 | Phiên bản | Ngày | Trạng thái | Yêu cầu liên kết | Công cụ |
 |---|---|---|---|---|
-| 1.2 | 11-12-2026 | Active | `FR-003` (`AC-01..AC-05`), `FR-004`, `FR-005`, `NFR-002`, `NFR-003`, `ADR-005`, `ADR-007` | xUnit (`.NET 10`, `Release`) |
+| 1.3 | 23-12-2026 | Active | `FR-003` (`AC-01..AC-05`), `FR-004` (`AC-01..AC-03`), `FR-005`, `FR-006` (`AC-01..AC-03`), `NFR-002`, `NFR-003`, `ADR-005`, `ADR-007` | xUnit (`.NET 10`, `Release`) & Postman v2.1 |
 
 ## 1. Mục tiêu kiểm thử
 Khóa chặt toàn bộ công thức toán học và bất biến miền của thuật toán lặp lại ngắt quãng **SM-2** trong tầng `Renmei.Domain.Learning` (`Sm2Scheduler`, `ReviewQuality`, `StudyDateResolver`, `UserKanjiProgress`, `ReviewLog`):
@@ -34,7 +34,7 @@ Khóa chặt toàn bộ công thức toán học và bất biến miền của t
 | `CA-15` | Biên hạn ôn `IsDueOnOrBefore` | `CA15_IsDueOnOrBefore_and_StartLearning_enforce_exact_due_date_boundaries_and_idempotency` | `FR-003`, `FR-004` | Thẻ `New` (`DueDate = null` -> `false`), biên `DueDate - 1` (`false`), đúng `DueDate` (`true`), `DueDate + 1` (`true`) và tính idempotent của `StartLearning` |
 | `CA-16` | Biên ngoại lệ đầu vào | `CA16_Guard_clauses_reject_out_of_range_ratings_invalid_EaseFactor_and_negative_parameters` | `FR-003`, `NFR-003` | Từ chối `rating` tại `-1` và `6`, `EaseFactor = 1.2999` / `NaN` / `±Infinity`, tham số âm, `ClientEventId = Guid.Empty` và `timeTakenMs = -1` |
 
-> **Bộ kiểm thử bổ trợ cùng phân hệ:** `LearningDomainTests` (`13` phương thức kiểm thử bất biến thực thể `ReviewQuality`, `ReviewLog.MatchesContext`, `UserKanjiProgress` chuẩn hóa `UTC` & đơn điệu `LastReviewedAt`) và `LearningPersistenceTests` (kiểm thử tích hợp EF Core cho ràng buộc `CK_UserKanjiProgress_*`, `CK_ReviewLogs_*`, chỉ mục duy nhất `IX_ReviewLogs_ClientEventId` và chặn sửa/xóa `ReviewLogs`).
+> **Bộ kiểm thử bổ trợ cùng phân hệ:** `LearningDomainTests` (`19` phương thức / `40` lượt chạy kiểm thử bất biến thực thể `ReviewQuality`, `ReviewLog.MatchesContext`, `UserKanjiProgress` chuẩn hóa `UTC` & đơn điệu `LastReviewedAt`), `TimeZoneDueDateDomainTests` (`4` phương thức / `8` lượt chạy kiểm thử quy đổi `StudyDateResolver`, ôn trễ theo múi giờ & DST 23h/25h), `DailyQueuePriorityPolicyTests` (`2` phương thức kiểm thử thứ tự ưu tiên `Overdue -> DueTodayReview -> New`), `LearningStatsCalculatorTests` (`3` phương thức), `UserStreakDomainTests` (`4` phương thức) và `LearningPersistenceTests` (`3` phương thức kiểm thử tích hợp EF Core cho ràng buộc `CK_UserKanjiProgress_*`, `CK_ReviewLogs_*`, chỉ mục duy nhất `IX_ReviewLogs_ClientEventId` và chặn sửa/xóa `ReviewLogs`).
 
 ## 3. Danh mục Kịch bản Động cơ SM-2 Mở rộng ở Tầng Application (`Sm2EngineServiceTests`)
 
@@ -58,8 +58,13 @@ Khóa chặt toàn bộ công thức toán học và bất biến miền của t
 | `WEB-SM2-03` | `PostReviews_enforces_authentication_missing_rating_protection_validation_404_and_pii_hygiene` | `FR-003`, `NFR-002` | `401` khi thiếu JWT hoặc tài khoản bị khóa, `400` khi JSON thiếu trường bắt buộc `"rating"` (không ngầm chấm `0` điểm), `200` khi gửi tường minh `"rating": 0`, gom đủ khóa lỗi `FluentValidation` camelCase + `correlationId`, `404` cho Kanji `Draft`/không tồn tại và không lộ PII trên Serilog |
 | `WEB-SM2-04` | `ReviewController_maps_all_LearningError_codes_to_expected_ProblemDetails` | `FR-003` | Unit test cô lập trên `ReviewController` kiểm chứng ánh xạ đầy đủ 4 mã `LearningError` sang `ProblemDetails` (`401`, `404`, `409`, `400`) |
 | `WEB-SM2-05` | `ReviewController_requires_authentication_without_AllowAnonymous` | `FR-003`, `NFR-002` | Ràng buộc kiến trúc `[Authorize]` trên `ReviewController`, không gắn `[AllowAnonymous]` |
+| `WEB-SM2-06` | `Identical_UTC_review_instant_persists_UTC_timestamps_while_computing_distinct_DueDates_and_DailyQueues_per_user_TimeZone` (`TimeZoneDueDateIntegrationTests`) | `FR-003`, `FR-004` | Cùng một mốc giờ Server UTC lưu chuẩn `DateTimeKind.Utc`, nhưng tính `NextReviewDate` và `DailyQueue` độc lập theo từng `User.TimeZone` (`Asia/Ho_Chi_Minh` so với `America/Los_Angeles`) và tự căn chỉnh thẻ mới chưa ôn khi đổi múi giờ |
+| `WEB-SM2-07` | `StatsSummary_and_Streak_endpoints_track_recall_rate_streak_freeze_and_JLPT_level_progress_end_to_end_over_HTTP` (`StatsAndStreakIntegrationTests`) | `FR-003`, `FR-004`, `FR-006` | Chuỗi nhiều ngày qua HTTP: tăng `CurrentStreak`, tiêu thụ & cạn kiệt `StreakFreeze` (`3`/tháng), gãy chuỗi, lên `Mastered` và đối chiếu `recallRate7d` / `recallRateAllTime` |
+| `E2E-SM2-01` | `ReviewFlow_postman_collection_executes_all_21_requests_end_to_end_against_live_WebApi_host` (`ReviewFlowPostmanIntegrationTests`) | `FR-001`..`FR-005`, `NFR-003` | Thực thi tự động toàn bộ `21/21` kịch bản Postman (`TC-REV-01`..`TC-REV-21`) từ đăng ký, Placement Test gợi ý, mở khóa học mới, chấm 3 nút SM-2, chống gửi trùng `ClientEventId`, đồng bộ lô `POST /api/v1/reviews/batch` tới kiểm soát xung đột `409` |
 
-## 5. Lệnh thực thi kiểm chứng
+## 5. Báo cáo tổng kết & Lệnh thực thi kiểm chứng
+- Xem báo cáo tổng kết đầy đủ tại [`docs/03-testing/reports/23-12-2026-sm2-test-summary-report.md`](../reports/23-12-2026-sm2-test-summary-report.md).
+
 ```powershell
 dotnet test Renmei.Backend.slnx -c Release --verbosity normal
 ```
