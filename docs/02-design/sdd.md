@@ -1,6 +1,6 @@
 ﻿# SDD: Software Design Document
 
-| Phiên bản : 1.2 | Ngày : 07-12-2026 | Trạng thái : Frozen (Updated via CR-003..CR-007) | Cổng : R1-G2 | Người duyệt : Nguyễn Tấn Mạnh |
+| Phiên bản : 1.3 | Ngày : 23-12-2026 | Trạng thái : Frozen (Updated via CR-003..CR-007) | Cổng : R1-G2 / Go-No-Go T3 | Người duyệt : Nguyễn Tấn Mạnh |
 
 ## 1. Sơ đồ ERD tổng thể
 
@@ -8,17 +8,17 @@
 
 ## 2. Danh sách các phân hệ bảng CSDL (Release 1)
 
-### 2.1. Các bảng đã hiện thực bằng EF Core Migrations (`PascalCase`, chuẩn 3NF theo `CR-003`..`CR-007`)
-1. **Xác thực, Phân quyền & Chuỗi ngày học:**
+### 2.1. Các bảng đã hiện thực bằng EF Core Migrations (`7` migrations, `20` bảng `PascalCase`, chuẩn 3NF theo `CR-003`..`CR-007`)
+1. **Xác thực, Phân quyền & Chuỗi ngày học (`FR-001`, `FR-006`, `FR-011`):**
    - `Users`, `Roles`, `UserRoles`, `RefreshTokens` (kèm `TokenFamilyId` xoay vòng), `UserTokens`, `UserStreaks`.
 2. **Nội dung Kanji, Nguồn dữ liệu & Phiên bản (`FR-005`, `FR-010`):**
-   - `ContentSources`, `ImportBatches`, `Kanji` (chứa trực tiếp `MnemonicImageUrl`, `StrokeOrderAnimationUrl`, `AudioUrl`, `Version`, `RowVersion`), `KanjiReadings`, `KanjiMeanings` (hỗ trợ `vi`/`en`), `ExampleWords` (kèm `SentenceJa`), `KanjiRevisions`.
-3. **Tiến độ SM-2 & Kiểm toán quản trị (`FR-003`, `FR-013`):**
-   - `UserKanjiProgress` (kèm `LastReviewedAt`, chỉ mục `(UserId, DueDate)` & `(UserId, State)`), `ReviewLogs` (bất biến append-only, chống gửi trùng qua `UNIQUE (ClientEventId)` khác `Guid.Empty`), `AuditLogs`.
+   - `ContentSources`, `ImportBatches`, `Kanji` (chứa trực tiếp `MnemonicImageUrl`, `StrokeOrderAnimationUrl`, `AudioUrl`, `Version`, `RowVersion`, kiểm tra xuất bản qua `KanjiPublishPolicy`), `KanjiReadings`, `KanjiMeanings` (hỗ trợ `vi`/`en`), `ExampleWords` (kèm `SentenceJa`), `KanjiRevisions`.
+3. **Tiến độ SM-2, Hàng đợi ngày & Kiểm toán quản trị (`FR-003`, `FR-004`, `FR-013`):**
+   - `UserKanjiProgress` (kèm `LastReviewedAt`, chỉ mục `(UserId, DueDate)` & `(UserId, State)`), `ReviewLogs` (bất biến append-only, chống gửi trùng qua `UNIQUE (ClientEventId)` khác `Guid.Empty`), `DailyQueues` (chỉ mục duy nhất `(UserId, Date)`), `AuditLogs` (bất biến append-only).
+4. **Kiểm tra trình độ đầu vào (`FR-002`, `FR-014`):**
+   - `PlacementQuestions` (seed sẵn 25 câu cố định N5–N1), `PlacementOptions`, `PlacementAttempts`, `PlacementAttemptAnswers`.
 
-### 2.2. Các bảng dự kiến cài đặt ở các tuần kế tiếp của R1
-- **Hàng đợi ngày (`FR-004`):** `DailyQueues`.
-- **Kiểm tra đầu vào (`FR-002`, `FR-014`):** `PlacementQuestions`, `PlacementOptions`, `PlacementAttempts`, `PlacementAttemptAnswers`.
+### 2.2. Các bảng dự kiến cài đặt ở Tháng 4 của R1
 - **Hội thoại tình huống (`FR-007`):** `ChatScenarios`, `ChatSessions`, `ChatMessages`.
 - **Phản hồi & Chỉ số (`FR-012`, `FR-015`):** `Feedbacks`, `DailyMetrics`.
 
