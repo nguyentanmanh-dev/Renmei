@@ -22,6 +22,7 @@ Importer (CLI Pipeline: Kiểm tra bản quyền nguồn, đối chiếu Hán Vi
 - `Renmei.Application.Tests`: Kiểm thử dịch vụ `AuthService`, `TokenService`, `PlacementService`, `Sm2EngineService`, `DailyQueueService`, `KanjiQueryService`, `AdminKanjiService`, `AdminUserService`, `AuditLogQueryService`.
 - `Renmei.Infrastructure.Tests`: Kiểm thử `JwtAccessTokenGenerator`, `IdentityPasswordHasher` (`210k` vòng), `AdminSeeder`.
 - `Renmei.Architecture.Tests`: Kiểm thử ranh giới Clean Architecture, khóa phiên bản `.NET 10`, bảo mật Endpoint/Policy, Serilog redaction và tích hợp HTTP toàn luồng.
+- `Renmei.Integration.Tests`: Kiểm thử tích hợp đầu-cuối trên **SQL Server thật** (`WebApplicationFactory<Program>` + SQL Server 2022 Docker Container qua `Testcontainers.MsSql` / `docker-compose.test.yml`, tự động fallback LocalDB trên Windows khi không bật Docker) cho 3 luồng cốt lõi `Auth`, `Review` (SM-2) và `Queue`.
 - `Importer.Tests`: Kiểm thử bộ nạp và xác thực bản quyền học liệu Kanji.
 - `Postman/`: Bộ Postman Collection v2.1 kiểm thử tự động vòng đời xác thực & JWT (`Renmei.Auth.postman_collection.json`) và toàn luồng học mới, hàng đợi hằng ngày & ôn tập SM-2 (`Renmei.ReviewFlow.postman_collection.json`).
 
@@ -32,6 +33,11 @@ Importer (CLI Pipeline: Kiểm tra bản quyền nguồn, đối chiếu Hán Vi
 dotnet restore Renmei.Backend.slnx
 dotnet build Renmei.Backend.slnx -c Release --no-restore
 dotnet test Renmei.Backend.slnx -c Release --no-build
+
+# (Tùy chọn) Khởi chạy SQL Server 2022 Container độc lập qua Docker Compose cho Renmei.Integration.Tests
+docker compose -f docker-compose.test.yml up -d
+$env:RENMEI_TEST_SQLSERVER_CONNECTION="Server=127.0.0.1,14333;Database=master;User Id=sa;Password=Renmei_IntTest#2026!;TrustServerCertificate=true"
+dotnet test tests/Renmei.Integration.Tests -c Release
 
 # Cấu hình User Secrets cho môi trường phát triển cục bộ
 dotnet user-secrets set "Jwt:Issuer" "renmei-api" --project src/Renmei.WebApi

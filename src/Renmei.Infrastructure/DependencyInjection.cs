@@ -19,7 +19,11 @@ public static class DependencyInjection
         var connectionString = configuration.GetConnectionString("Default")
             ?? throw new InvalidOperationException("Connection string 'Default' is not configured.");
 
-        services.AddDbContext<ApplicationDbContext>(options => options.UseSqlServer(connectionString));
+        services.AddDbContext<ApplicationDbContext>((sp, options) =>
+        {
+            var effectiveConnectionString = sp.GetService<IConfiguration>()?.GetConnectionString("Default");
+            options.UseSqlServer(string.IsNullOrWhiteSpace(effectiveConnectionString) ? connectionString : effectiveConnectionString);
+        });
 
         services.AddScoped<IApplicationDbContext>(sp => sp.GetRequiredService<ApplicationDbContext>());
 

@@ -34,4 +34,6 @@ jobs:
         run: dotnet build Renmei.Backend.slnx -c Release --no-restore
 
       - name: Test
+        env:
+          RENMEI_REQUIRE_SQL_CONTAINER: 'true'
         run: dotnet test Renmei.Backend.slnx -c Release --no-build --verbosity normal
