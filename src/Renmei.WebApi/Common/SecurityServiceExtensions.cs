@@ -46,6 +46,42 @@ public static class SecurityServiceExtensions
                 };
             });
 
+        services.AddOptions<JwtBearerOptions>(JwtBearerDefaults.AuthenticationScheme)
+            .PostConfigure<IConfiguration>((bearerOptions, latestConfig) =>
+            {
+                var latestJwt = latestConfig.GetSection("Jwt").Get<JwtOptions>();
+                if (latestJwt is null)
+                {
+                    return;
+                }
+
+                if (!string.IsNullOrWhiteSpace(latestJwt.Issuer))
+                {
+                    bearerOptions.TokenValidationParameters.ValidIssuer = latestJwt.Issuer;
+                }
+
+                if (!string.IsNullOrWhiteSpace(latestJwt.Audience))
+                {
+                    bearerOptions.TokenValidationParameters.ValidAudience = latestJwt.Audience;
+                }
+
+                if (!string.IsNullOrWhiteSpace(latestJwt.SigningKey))
+                {
+                    try
+                    {
+                        var latestKeyBytes = Convert.FromBase64String(latestJwt.SigningKey);
+                        if (latestKeyBytes.Length > 0)
+                        {
+                            bearerOptions.TokenValidationParameters.IssuerSigningKey = new SymmetricSecurityKey(latestKeyBytes);
+                        }
+                    }
+                    catch (FormatException)
+                    {
+                        /* ValidateOnStart() trong AddInfrastructure sẽ báo lỗi rõ khi khởi động */
+                    }
+                }
+            });
+
         return services;
     }
 

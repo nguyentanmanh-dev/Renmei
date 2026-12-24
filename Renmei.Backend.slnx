@@ -14,5 +14,6 @@
     <Project Path="tests/Renmei.Architecture.Tests/Renmei.Architecture.Tests.csproj" />
     <Project Path="tests/Renmei.Domain.Tests/Renmei.Domain.Tests.csproj" />
     <Project Path="tests/Renmei.Infrastructure.Tests/Renmei.Infrastructure.Tests.csproj" />
+    <Project Path="tests/Renmei.Integration.Tests/Renmei.Integration.Tests.csproj" />
   </Folder>
 </Solution>
