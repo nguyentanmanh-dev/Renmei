@@ -141,7 +141,7 @@ public sealed class UserProfileService(
                 .Include(u => u.Roles)
                 .FirstOrDefaultAsync(u => u.Id == userId, token);
 
-            if (user is null || user.Status == UserStatus.Deleted)
+            if (user is null || !user.CanSignIn)
             {
                 return new(false, ProfileError.Unauthorized, "User account is inactive or not found.");
             }

@@ -110,10 +110,16 @@ public sealed class RenmeiWebApplicationFactory(SqlServerDatabaseFixture databas
         HttpMethod method,
         string url,
         string accessToken,
-        HttpContent? content = null)
+        HttpContent? content = null,
+        string? ifMatch = null)
     {
         var req = new HttpRequestMessage(method, url) { Content = content };
         req.Headers.Authorization = new AuthenticationHeaderValue("Bearer", accessToken);
+        if (!string.IsNullOrWhiteSpace(ifMatch))
+        {
+            req.Headers.TryAddWithoutValidation("If-Match", ifMatch);
+        }
+
         return req;
     }
 

@@ -22,7 +22,7 @@ Importer (CLI Pipeline: Kiểm tra bản quyền nguồn, đối chiếu Hán Vi
 - `Renmei.Application.Tests`: Kiểm thử dịch vụ `AuthService`, `TokenService`, `PlacementService`, `Sm2EngineService`, `DailyQueueService`, `KanjiQueryService`, `AdminKanjiService`, `AdminUserService`, `AuditLogQueryService`.
 - `Renmei.Infrastructure.Tests`: Kiểm thử `JwtAccessTokenGenerator`, `IdentityPasswordHasher` (`210k` vòng), `AdminSeeder`.
 - `Renmei.Architecture.Tests`: Kiểm thử ranh giới Clean Architecture, khóa phiên bản `.NET 10`, bảo mật Endpoint/Policy, Serilog redaction và tích hợp HTTP toàn luồng.
-- `Renmei.Integration.Tests`: Kiểm thử tích hợp đầu-cuối trên **SQL Server thật** (`WebApplicationFactory<Program>` + SQL Server 2022 Docker Container qua `Testcontainers.MsSql` / `docker-compose.test.yml`, tự động fallback LocalDB trên Windows khi không bật Docker) cho 3 luồng cốt lõi `Auth`, `Review` (SM-2) và `Queue`.
+- `Renmei.Integration.Tests`: Kiểm thử tích hợp đầu-cuối trên **SQL Server thật** (`WebApplicationFactory<Program>` + SQL Server 2022 Docker Container qua `Testcontainers.MsSql` / `docker-compose.test.yml`, tự động fallback LocalDB trên Windows khi không bật Docker) cho 4 nhóm cốt lõi `Auth`, `Authorization` (ma trận phân quyền `User`/`Editor`/`Admin` gọi từng nhóm endpoint), `Review` (SM-2) và `Queue`.
 - `Importer.Tests`: Kiểm thử bộ nạp và xác thực bản quyền học liệu Kanji.
 - `Postman/`: Bộ Postman Collection v2.1 kiểm thử tự động vòng đời xác thực & JWT (`Renmei.Auth.postman_collection.json`) và toàn luồng học mới, hàng đợi hằng ngày & ôn tập SM-2 (`Renmei.ReviewFlow.postman_collection.json`).
 
