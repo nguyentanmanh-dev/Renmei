@@ -140,7 +140,7 @@ public sealed class SqlServerDatabaseFixture : IAsyncLifetime
             DELETE FROM [KanjiReadings];
             DELETE FROM [Kanji];
             DELETE FROM [ImportBatches];
-            DELETE FROM [ContentSources];
+            DELETE FROM [ContentSources] WHERE [Id] > 6;
             DELETE FROM [AuditLogs];
             DELETE FROM [UserStreaks];
             DELETE FROM [UserTokens];
