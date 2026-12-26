@@ -5,10 +5,23 @@
 
 <AdminRoleGuard Policy="@AdminAuthorizationPolicies.EditorOrAdmin">
     <div class="surface-card" data-testid="page-kanji-management">
-        <span class="role-badge role-badge-editor">Policy: EditorOrAdmin</span>
-        <h1 style="margin: 0.5rem 0;">Quản lý Nội dung Kanji (FR-010)</h1>
-        <p style="color: #475569; margin: 0;">
-            Phân hệ biên tập Kanji, kiểm duyệt trạng thái Draft → InReview → Published (kèm kiểm tra media &amp; phiên âm FR-005) và đối chiếu lịch sử KanjiRevisions qua <code>/api/v1/admin/kanji</code>.
-        </p>
+        <KanjiManagementPanel InitialLevel="@Level"
+                              InitialStatus="@Status"
+                              InitialQuery="@Q"
+                              InitialPage="@Page" />
     </div>
 </AdminRoleGuard>
+
+@code {
+    [SupplyParameterFromQuery(Name = "level")]
+    public string? Level { get; set; }
+
+    [SupplyParameterFromQuery(Name = "status")]
+    public string? Status { get; set; }
+
+    [SupplyParameterFromQuery(Name = "q")]
+    public string? Q { get; set; }
+
+    [SupplyParameterFromQuery(Name = "page")]
+    public int? Page { get; set; }
+}
