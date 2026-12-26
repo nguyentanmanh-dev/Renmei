@@ -1,0 +1,440 @@
+@using System.Globalization
+@using Microsoft.AspNetCore.Components
+@using Microsoft.AspNetCore.WebUtilities
+@using Microsoft.Extensions.DependencyInjection
+@inject IServiceProvider Services
+
+@if (_state is null)
+{
+    <div role="status" data-testid="kanji-service-unconfigured">
+        <span class="role-badge role-badge-editor">Policy: EditorOrAdmin</span>
+        <h1 style="margin: 0.5rem 0;">Quản lý Nội dung Kanji (FR-010)</h1>
+        <p style="color: #475569; margin: 0;">
+            Phân hệ danh sách và biên tập Kanji đang sẵn sàng kết nối dịch vụ API <code>/api/v1/admin/kanji</code>.
+        </p>
+    </div>
+}
+else
+{
+    <div class="page-header-row">
+        <div>
+            <span class="role-badge role-badge-editor">Policy: EditorOrAdmin</span>
+            <h1 style="margin: 0.45rem 0 0.25rem; font-size: 1.35rem;">Quản lý Nội dung Kanji (FR-010)</h1>
+            <p style="color: #475569; margin: 0; font-size: 0.9rem;">
+                Tra cứu toàn bộ kho chữ Kanji N5–N1, lọc theo cấp độ JLPT, trạng thái biên tập (<code>Draft → InReview → Published → Archived</code>) và kiểm tra điều kiện đủ học liệu đa phương tiện trước khi xuất bản (FR-005 AC-01).
+            </p>
+        </div>
+        <div class="header-actions">
+            <span class="role-badge role-badge-user" data-testid="kanji-total-count">
+                Tổng: @_state.TotalItems chữ Kanji
+            </span>
+            <button type="button"
+                    class="btn btn-outline btn-sm"
+                    disabled="@_state.IsLoading"
+                    data-testid="btn-refresh-kanji"
+                    @onclick="HandleRefreshAsync">
+                @(_state.IsLoading ? "Đang tải..." : "Làm mới")
+            </button>
+        </div>
+    </div>
+
+    <div class="status-pill-bar" role="group" aria-label="Lọc nhanh theo trạng thái Kanji" data-testid="kanji-status-pills">
+        <button type="button"
+                class="@GetStatusPillClass(null)"
+                disabled="@_state.IsLoading"
+                data-testid="pill-status-all"
+                @onclick="@(() => HandleQuickStatusAsync(null))">
+            Tất cả trạng thái
+        </button>
+        <button type="button"
+                class="@GetStatusPillClass(AdminKanjiStatuses.Draft)"
+                disabled="@_state.IsLoading"
+                data-testid="pill-status-draft"
+                @onclick="@(() => HandleQuickStatusAsync(AdminKanjiStatuses.Draft))">
+            Draft (Bản nháp)
+        </button>
+        <button type="button"
+                class="@GetStatusPillClass(AdminKanjiStatuses.InReview)"
+                disabled="@_state.IsLoading"
+                data-testid="pill-status-inreview"
+                @onclick="@(() => HandleQuickStatusAsync(AdminKanjiStatuses.InReview))">
+            InReview (Chờ duyệt)
+        </button>
+        <button type="button"
+                class="@GetStatusPillClass(AdminKanjiStatuses.Published)"
+                disabled="@_state.IsLoading"
+                data-testid="pill-status-published"
+                @onclick="@(() => HandleQuickStatusAsync(AdminKanjiStatuses.Published))">
+            Published (Đã xuất bản)
+        </button>
+        <button type="button"
+                class="@GetStatusPillClass(AdminKanjiStatuses.Archived)"
+                disabled="@_state.IsLoading"
+                data-testid="pill-status-archived"
+                @onclick="@(() => HandleQuickStatusAsync(AdminKanjiStatuses.Archived))">
+            Archived (Lưu trữ)
+        </button>
+    </div>
+
+    <div class="filter-toolbar" data-testid="kanji-filter-toolbar">
+        <div class="filter-field filter-field-grow">
+            <label class="form-label" for="kanji-search-q">Tìm kiếm Chữ Hán / Âm Hán Việt / Nghĩa</label>
+            <input id="kanji-search-q"
+                   type="search"
+                   class="form-control"
+                   placeholder="Nhập chữ Kanji (vd: 日), Hán Việt (NHẬT) hoặc nghĩa tiếng Việt..."
+                   maxlength="@AdminKanjiQuery.MaxSearchLength"
+                   data-testid="input-search-kanji"
+                   @bind="_state.SearchText"
+                   @bind:event="oninput"
+                   @onkeydown="HandleSearchKeyDownAsync" />
+        </div>
+
+        <div class="filter-field">
+            <label class="form-label" for="kanji-filter-level">Cấp độ JLPT</label>
+            <select id="kanji-filter-level"
+                    class="form-control"
+                    data-testid="select-filter-level"
+                    @bind="_state.LevelFilter">
+                <option value="">Tất cả cấp độ (N5–N1)</option>
+                <option value="5">JLPT N5</option>
+                <option value="4">JLPT N4</option>
+                <option value="3">JLPT N3</option>
+                <option value="2">JLPT N2</option>
+                <option value="1">JLPT N1</option>
+            </select>
+        </div>
+
+        <div class="filter-field">
+            <label class="form-label" for="kanji-filter-status">Trạng thái biên tập</label>
+            <select id="kanji-filter-status"
+                    class="form-control"
+                    data-testid="select-filter-kanji-status"
+                    @bind="_state.StatusFilter">
+                <option value="">Tất cả trạng thái</option>
+                <option value="@AdminKanjiStatuses.Draft">Draft (Bản nháp)</option>
+                <option value="@AdminKanjiStatuses.InReview">InReview (Chờ duyệt)</option>
+                <option value="@AdminKanjiStatuses.Published">Published (Đã xuất bản)</option>
+                <option value="@AdminKanjiStatuses.Archived">Archived (Lưu trữ)</option>
+            </select>
+        </div>
+
+        <div class="filter-field filter-field-compact">
+            <label class="form-label" for="kanji-page-size">Mỗi trang</label>
+            <select id="kanji-page-size"
+                    class="form-control"
+                    data-testid="select-kanji-page-size"
+                    @bind="_state.PageSize">
+                <option value="10">10</option>
+                <option value="20">20</option>
+                <option value="50">50</option>
+            </select>
+        </div>
+
+        <div class="filter-buttons">
+            <button type="button"
+                    class="btn btn-primary"
+                    disabled="@_state.IsLoading"
+                    data-testid="btn-apply-kanji-filter"
+                    @onclick="HandleApplyFiltersAsync">
+                Lọc
+            </button>
+            <button type="button"
+                    class="btn btn-outline"
+                    disabled="@_state.IsLoading"
+                    data-testid="btn-reset-kanji-filter"
+                    @onclick="HandleResetFiltersAsync">
+                Đặt lại
+            </button>
+        </div>
+    </div>
+
+    @if (_state.HasActiveFilters)
+    {
+        <div class="active-filter-banner" role="status" data-testid="kanji-active-filters">
+            <span class="cell-secondary">Bộ lọc đang áp dụng:</span>
+            @if (_state.AppliedLevel is { } appliedLevel)
+            {
+                <span class="active-filter-chip" data-testid="chip-applied-level">
+                    Cấp độ: <strong>@AdminJlptLevels.FormatBadge(appliedLevel)</strong>
+                </span>
+            }
+            @if (!string.IsNullOrWhiteSpace(_state.AppliedStatus))
+            {
+                <span class="active-filter-chip" data-testid="chip-applied-status">
+                    Trạng thái: <strong>@AdminKanjiStatuses.GetVietnameseLabel(_state.AppliedStatus)</strong>
+                </span>
+            }
+            @if (!string.IsNullOrWhiteSpace(_state.AppliedSearchText))
+            {
+                <span class="active-filter-chip" data-testid="chip-applied-query">
+                    Từ khóa: <strong>"@_state.AppliedSearchText"</strong>
+                </span>
+            }
+        </div>
+    }
+
+    @if (!string.IsNullOrWhiteSpace(_state.ErrorMessage))
+    {
+        <div class="alert-danger" role="alert" data-testid="kanji-error-alert">
+            <strong>Không thể tải dữ liệu:</strong> @_state.ErrorMessage
+            @if (!string.IsNullOrWhiteSpace(_state.ErrorCode))
+            {
+                <code style="margin-left: 0.4rem;">(@_state.ErrorCode)</code>
+            }
+        </div>
+    }
+
+    <div class="data-table-wrapper">
+        <table class="data-table" data-testid="kanji-table">
+            <thead>
+                <tr>
+                    <th style="width: 72px;">ID</th>
+                    <th style="width: 96px;">Chữ Kanji</th>
+                    <th>Âm Hán Việt</th>
+                    <th style="width: 120px;">Cấp độ JLPT</th>
+                    <th style="width: 165px;">Trạng thái</th>
+                    <th>Học liệu Media (FR-005)</th>
+                    <th style="width: 100px; text-align: right;">Phiên bản</th>
+                </tr>
+            </thead>
+            <tbody>
+                @if (_state.IsLoading && _state.Items.Count == 0)
+                {
+                    <tr>
+                        <td colspan="7" class="table-empty-cell" data-testid="kanji-loading-row">
+                            Đang tải danh sách học liệu Kanji từ máy chủ...
+                        </td>
+                    </tr>
+                }
+                else if (_state.Items.Count == 0)
+                {
+                    <tr>
+                        <td colspan="7" class="table-empty-cell" data-testid="kanji-empty-row">
+                            @(_state.HasActiveFilters
+                                ? "Không tìm thấy chữ Kanji nào khớp với bộ lọc hoặc từ khóa hiện tại."
+                                : "Chưa có chữ Kanji nào trong hệ thống.")
+                        </td>
+                    </tr>
+                }
+                else
+                {
+                    @foreach (var item in _state.Items)
+                    {
+                        var rowClass = item.IsArchived ? "row-deleted" : string.Empty;
+
+                        <tr class="@rowClass" data-testid="@($"kanji-row-{item.Id.ToString(CultureInfo.InvariantCulture)}")">
+                            <td class="cell-secondary">
+                                #@item.Id.ToString(CultureInfo.InvariantCulture)
+                            </td>
+                            <td>
+                                <span class="kanji-glyph-badge" data-testid="@($"kanji-char-{item.Id.ToString(CultureInfo.InvariantCulture)}")">
+                                    @item.Character
+                                </span>
+                            </td>
+                            <td>
+                                <span class="cell-primary" data-testid="@($"kanji-hanviet-{item.Id.ToString(CultureInfo.InvariantCulture)}")">
+                                    @item.HanVietDisplay
+                                </span>
+                            </td>
+                            <td>
+                                <span class="@GetJlptBadgeClass(item.JlptLevel)"
+                                      data-testid="@($"kanji-level-{item.Id.ToString(CultureInfo.InvariantCulture)}")">
+                                    @item.JlptLevelLabel
+                                </span>
+                            </td>
+                            <td>
+                                <span class="@GetKanjiStatusBadgeClass(item.Status)"
+                                      data-testid="@($"kanji-status-{item.Id.ToString(CultureInfo.InvariantCulture)}")">
+                                    @item.Status
+                                </span>
+                            </td>
+                            <td>
+                                <div class="badge-group" data-testid="@($"kanji-media-{item.Id.ToString(CultureInfo.InvariantCulture)}")">
+                                    <span class="@GetMediaChipClass(item.HasImage)"
+                                          title="@(item.HasImage ? "Đã có hình minh họa gợi nhớ" : "Chưa có hình minh họa gợi nhớ")">
+                                        @(item.HasImage ? "✓ Hình" : "✗ Hình")
+                                    </span>
+                                    <span class="@GetMediaChipClass(item.HasStrokeAnimation)"
+                                          title="@(item.HasStrokeAnimation ? "Đã có ảnh động / GIF thứ tự nét viết" : "Chưa có ảnh động / GIF thứ tự nét viết")">
+                                        @(item.HasStrokeAnimation ? "✓ GIF nét viết" : "✗ GIF nét viết")
+                                    </span>
+                                    <span class="@GetMediaChipClass(item.HasAudio)"
+                                          title="@(item.HasAudio ? "Đã có tệp âm thanh phát âm" : "Chưa có tệp âm thanh phát âm")">
+                                        @(item.HasAudio ? "✓ Âm thanh" : "✗ Âm thanh")
+                                    </span>
+                                    <span class="cell-secondary" style="margin-left: 0.25rem;">
+                                        @(item.HasCompleteMedia
+                                            ? "(Đủ 3/3)"
+                                            : $"(Thiếu media {item.CompletedMediaCount}/3)")
+                                    </span>
+                                </div>
+                            </td>
+                            <td style="text-align: right;">
+                                <span class="role-badge role-badge-user"
+                                      data-testid="@($"kanji-version-{item.Id.ToString(CultureInfo.InvariantCulture)}")">
+                                    @item.VersionLabel
+                                </span>
+                            </td>
+                        </tr>
+                    }
+                }
+            </tbody>
+        </table>
+    </div>
+
+    <div class="pagination-bar" data-testid="kanji-pagination">
+        <span class="cell-secondary">
+            Trang <strong>@_state.Page</strong> / <strong>@(Math.Max(1, _state.TotalPages))</strong>
+            (Hiển thị @_state.Items.Count / @_state.TotalItems chữ Kanji)
+        </span>
+        <div class="row-actions">
+            <button type="button"
+                    class="btn btn-outline btn-sm"
+                    disabled="@(!_state.HasPreviousPage || _state.IsLoading)"
+                    data-testid="btn-kanji-prev-page"
+                    @onclick="@(() => _state.LoadPageAsync(_state.Page - 1))">
+                ← Trang trước
+            </button>
+            <button type="button"
+                    class="btn btn-outline btn-sm"
+                    disabled="@(!_state.HasNextPage || _state.IsLoading)"
+                    data-testid="btn-kanji-next-page"
+                    @onclick="@(() => _state.LoadPageAsync(_state.Page + 1))">
+                Trang sau →
+            </button>
+        </div>
+    </div>
+}
+
+@code {
+    [Parameter]
+    public AdminKanjiManagementState? StateOverride { get; set; }
+
+    [Parameter]
+    public bool AutoInitialize { get; set; } = true;
+
+    [Parameter]
+    public string? InitialLevel { get; set; }
+
+    [Parameter]
+    public string? InitialStatus { get; set; }
+
+    [Parameter]
+    public string? InitialQuery { get; set; }
+
+    [Parameter]
+    public int? InitialPage { get; set; }
+
+    private AdminKanjiManagementState? _state;
+
+    protected override async Task OnInitializedAsync()
+    {
+        _state = StateOverride ?? Services.GetService<AdminKanjiManagementState>();
+        if (_state is null || !AutoInitialize)
+        {
+            return;
+        }
+
+        var effectiveLevel = InitialLevel;
+        var effectiveStatus = InitialStatus;
+        var effectiveQuery = InitialQuery;
+        var effectivePage = InitialPage;
+
+        var nav = Services.GetService<NavigationManager>();
+        if (nav is not null
+            && effectiveLevel is null
+            && effectiveStatus is null
+            && effectiveQuery is null
+            && effectivePage is null
+            && Uri.TryCreate(nav.Uri, UriKind.Absolute, out var currentUri)
+            && !string.IsNullOrWhiteSpace(currentUri.Query))
+        {
+            var parsed = QueryHelpers.ParseQuery(currentUri.Query);
+            if (parsed.TryGetValue("level", out var lvl))
+            {
+                effectiveLevel = lvl.ToString();
+            }
+
+            if (parsed.TryGetValue("status", out var st))
+            {
+                effectiveStatus = st.ToString();
+            }
+
+            if (parsed.TryGetValue("q", out var qVal))
+            {
+                effectiveQuery = qVal.ToString();
+            }
+
+            if (parsed.TryGetValue("page", out var pVal)
+                && int.TryParse(pVal.ToString(), NumberStyles.None, CultureInfo.InvariantCulture, out var pageNum))
+            {
+                effectivePage = pageNum;
+            }
+        }
+
+        await _state.InitializeAsync(
+            initialLevel: effectiveLevel,
+            initialStatus: effectiveStatus,
+            initialQuery: effectiveQuery,
+            initialPage: effectivePage);
+    }
+
+    private Task HandleRefreshAsync()
+        => _state is null ? Task.CompletedTask : _state.LoadPageAsync(_state.Page);
+
+    private Task HandleApplyFiltersAsync()
+        => _state is null ? Task.CompletedTask : _state.ApplyFiltersAsync();
+
+    private Task HandleResetFiltersAsync()
+        => _state is null ? Task.CompletedTask : _state.ResetFiltersAsync();
+
+    private Task HandleQuickStatusAsync(string? status)
+        => _state is null ? Task.CompletedTask : _state.FilterByStatusQuickAsync(status);
+
+    private async Task HandleSearchKeyDownAsync(KeyboardEventArgs e)
+    {
+        if (_state is not null && !_state.IsLoading && string.Equals(e.Key, "Enter", StringComparison.Ordinal))
+        {
+            await _state.ApplyFiltersAsync();
+        }
+    }
+
+    private string GetStatusPillClass(string? status)
+    {
+        if (_state is null)
+        {
+            return "status-pill";
+        }
+
+        var isSelected = status is null
+            ? string.IsNullOrWhiteSpace(_state.AppliedStatus) && string.IsNullOrWhiteSpace(_state.StatusFilter)
+            : string.Equals(_state.StatusFilter, status, StringComparison.OrdinalIgnoreCase);
+
+        return isSelected ? "status-pill status-pill-active" : "status-pill";
+    }
+
+    private static string GetKanjiStatusBadgeClass(string? status)
+        => AdminKanjiStatuses.TryNormalize(status) switch
+        {
+            AdminKanjiStatuses.Published => "status-badge kanji-status-published",
+            AdminKanjiStatuses.InReview => "status-badge kanji-status-inreview",
+            AdminKanjiStatuses.Draft => "status-badge kanji-status-draft",
+            AdminKanjiStatuses.Archived => "status-badge kanji-status-archived",
+            _ => "status-badge status-badge-deleted"
+        };
+
+    private static string GetJlptBadgeClass(int level)
+        => level switch
+        {
+            5 => "jlpt-badge jlpt-badge-n5",
+            4 => "jlpt-badge jlpt-badge-n4",
+            3 => "jlpt-badge jlpt-badge-n3",
+            2 => "jlpt-badge jlpt-badge-n2",
+            1 => "jlpt-badge jlpt-badge-n1",
+            _ => "jlpt-badge"
+        };
+
+    private static string GetMediaChipClass(bool present)
+        => present ? "media-chip media-chip-ok" : "media-chip media-chip-missing";
+}
