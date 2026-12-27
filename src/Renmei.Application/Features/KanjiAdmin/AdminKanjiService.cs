@@ -223,7 +223,7 @@ public sealed class AdminKanjiService(
         var nowUtc = _clock.GetUtcNow().UtcDateTime;
         var isAlreadyPublished = k.Status == KanjiStatus.Published;
         var priorVersion = k.Version;
-        var snapshotJson = isAlreadyPublished ? BuildRevisionSnapshotJson(k) : null;
+        var snapshotJson = isAlreadyPublished ? KanjiRevisionSnapshot.SerializeEntity(k) : null;
 
         db.SetOriginalRowVersion(k, expectedVersion);
 
@@ -472,6 +472,159 @@ public sealed class AdminKanjiService(
             .ToListAsync(ct);
     }
 
+    public Task<KanjiRevisionDto?> GetRevisionAsync(int id, int version, CancellationToken ct)
+    {
+        if (id <= 0 || version < 1)
+        {
+            return Task.FromResult<KanjiRevisionDto?>(null);
+        }
+
+        return db.KanjiRevisions.AsNoTracking()
+            .Where(r => r.KanjiId == id && r.Version == version)
+            .Select(r => new KanjiRevisionDto(
+                r.Id,
+                r.KanjiId,
+                r.Version,
+                r.ContentJson,
+                r.CreatedBy,
+                r.CreatedAt))
+            .FirstOrDefaultAsync(ct);
+    }
+
+    public async Task<KanjiResult<KanjiAdminDetailDto>> RollbackToRevisionAsync(
+        int id,
+        int targetVersion,
+        byte[] expectedVersion,
+        string? reason,
+        CancellationToken ct)
+    {
+        if (targetVersion < 1)
+        {
+            return new(default, KanjiError.Invalid, "Target revision version must be at least 1.");
+        }
+
+        var normalizedReason = NormalizeText(reason);
+        if (normalizedReason is { Length: > 500 })
+        {
+            return new(default, KanjiError.Invalid, "Reason cannot exceed 500 characters.");
+        }
+
+        var k = await db.Kanji
+            .Include(x => x.Readings)
+            .Include(x => x.Meanings)
+            .Include(x => x.ExampleWords)
+            .FirstOrDefaultAsync(x => x.Id == id, ct);
+
+        if (k is null)
+        {
+            return new(default, KanjiError.NotFound);
+        }
+
+        if (!k.RowVersion.AsSpan().SequenceEqual(expectedVersion))
+        {
+            return new(default, KanjiError.PreconditionFailed, "RowVersion mismatch.");
+        }
+
+        if (!k.IsEditable)
+        {
+            return new(default, KanjiError.NotEditable, $"Kanji in status {k.Status} cannot be rolled back.");
+        }
+
+        var revision = await db.KanjiRevisions
+            .AsNoTracking()
+            .FirstOrDefaultAsync(r => r.KanjiId == id && r.Version == targetVersion, ct);
+
+        if (revision is null)
+        {
+            return new(default, KanjiError.RevisionNotFound, $"Revision v{targetVersion} for Kanji #{id} was not found.");
+        }
+
+        if (!KanjiRevisionSnapshot.TryDeserialize(revision.ContentJson, out var snapshot) || snapshot is null)
+        {
+            return new(default, KanjiError.CorruptRevisionSnapshot, $"Revision v{targetVersion} contains invalid or corrupt JSON snapshot.");
+        }
+
+        var snapshotChar = NormalizeText(snapshot.Character);
+        if (!string.Equals(snapshotChar, k.Character, StringComparison.Ordinal))
+        {
+            return new(default, KanjiError.CorruptRevisionSnapshot, $"Revision v{targetVersion} character mismatch.");
+        }
+
+        var resolvedSourceId = await ResolveSourceIdAsync(snapshot.SourceId, ct)
+                               ?? await ResolveSourceIdAsync(k.SourceId, ct);
+        if (resolvedSourceId is null)
+        {
+            return new(default, KanjiError.SourceMissing, "Content source referenced by revision does not exist.");
+        }
+
+        var nowUtc = _clock.GetUtcNow().UtcDateTime;
+        var isAlreadyPublished = k.Status == KanjiStatus.Published;
+        var priorVersion = k.Version;
+        var priorSnapshotJson = isAlreadyPublished ? KanjiRevisionSnapshot.SerializeEntity(k) : null;
+
+        db.SetOriginalRowVersion(k, expectedVersion);
+
+        try
+        {
+            k.UpdateContent(
+                snapshot.JlptLevel,
+                snapshot.StrokeCount,
+                NormalizeText(snapshot.Radical),
+                NormalizeText(snapshot.MnemonicVi),
+                NormalizeText(snapshot.MnemonicImageUrl),
+                NormalizeText(snapshot.StrokeOrderAnimationUrl),
+                NormalizeText(snapshot.AudioUrl),
+                resolvedSourceId.Value,
+                currentUser.UserId,
+                nowUtc);
+
+            ApplySnapshotChildren(k, snapshot, resolvedSourceId.Value);
+
+            if (isAlreadyPublished)
+            {
+                k.EnsureReadyForPublish();
+                db.KanjiRevisions.Add(new KanjiRevision(k.Id, priorVersion, priorSnapshotJson!, currentUser.UserId, nowUtc));
+            }
+        }
+        catch (DomainException ex)
+        {
+            db.ClearChangeTracker();
+            return MapDomainException(ex);
+        }
+        catch (ArgumentException ex)
+        {
+            db.ClearChangeTracker();
+            return new(default, KanjiError.CorruptRevisionSnapshot, ex.Message);
+        }
+
+        db.MarkAsModified(k);
+        AddAuditLog(
+            "ROLLBACK_KANJI",
+            k.Id,
+            new
+            {
+                k.Character,
+                fromVersion = priorVersion,
+                rolledBackToVersion = targetVersion,
+                newVersion = k.Version,
+                status = k.Status.ToString(),
+                reason = normalizedReason
+            },
+            nowUtc);
+
+        try
+        {
+            await db.SaveChangesAsync(ct);
+        }
+        catch (DbUpdateConcurrencyException)
+        {
+            db.ClearChangeTracker();
+            return new(default, KanjiError.PreconditionFailed, "Concurrent modification detected.");
+        }
+
+        return new(await GetDetailAsync(id, ct));
+    }
+
     private void AddAuditLog(string action, int kanjiId, object details, DateTime nowUtc)
         => AuditLogRecorder.Stage(
             db,
@@ -482,38 +635,40 @@ public sealed class AdminKanjiService(
             details,
             nowUtc);
 
-    private static string BuildRevisionSnapshotJson(Domain.Content.Kanji k)
+    private static void ApplySnapshotChildren(Domain.Content.Kanji k, KanjiRevisionSnapshot snapshot, int defaultSourceId)
     {
-        var snapshot = new
-        {
-            k.Id,
-            k.Character,
-            k.JlptLevel,
-            k.Version,
-            k.StrokeCount,
-            k.Radical,
-            k.MnemonicVi,
-            k.MnemonicImageUrl,
-            k.StrokeOrderAnimationUrl,
-            k.AudioUrl,
-            k.SourceId,
-            Readings = k.Readings
-                .OrderBy(r => r.Id)
-                .Select(r => new { r.Type, Kana = r.Reading, r.Romaji })
-                .ToList(),
-            Meanings = k.Meanings
-                .OrderBy(m => m.SortOrder)
-                .ThenBy(m => m.Id)
-                .Select(m => new { m.Language, m.Type, m.Text, m.SortOrder })
-                .ToList(),
-            ExampleWords = k.ExampleWords
-                .OrderBy(e => e.SortOrder)
-                .ThenBy(e => e.Id)
-                .Select(e => new { e.Word, e.Reading, e.MeaningVi, e.SentenceJa })
-                .ToList()
-        };
+        var readings = (snapshot.Readings ?? [])
+            .Select((r, idx) => new KanjiReading(
+                k.Id,
+                r.Type,
+                NormalizeText(r.Kana) ?? throw new ArgumentException("Snapshot reading Kana is required."),
+                NormalizeText(r.Romaji),
+                isPrimary: r.IsPrimary ?? (idx == 0),
+                sortOrder: r.SortOrder ?? idx));
+        k.ReplaceReadings(readings);
 
-        return JsonSerializer.Serialize(snapshot, AuditLogRecorder.SerializerOptions);
+        var meanings = (snapshot.Meanings ?? [])
+            .Select((m, idx) => new KanjiMeaning(
+                k.Id,
+                m.Type,
+                NormalizeText(m.Text) ?? throw new ArgumentException("Snapshot meaning text is required."),
+                isPrimary: m.IsPrimary ?? (m.SortOrder == 0),
+                sortOrder: m.SortOrder,
+                language: (NormalizeText(m.Language) ?? "vi").ToLowerInvariant()));
+        k.ReplaceMeanings(meanings);
+
+        var examples = (snapshot.ExampleWords ?? [])
+            .Select((e, idx) => new ExampleWord(
+                k.Id,
+                NormalizeText(e.Word) ?? throw new ArgumentException("Snapshot example word is required."),
+                NormalizeText(e.Reading) ?? throw new ArgumentException("Snapshot example reading is required."),
+                NormalizeText(e.MeaningVi) ?? throw new ArgumentException("Snapshot example meaningVi is required."),
+                e.SourceId is > 0 ? e.SourceId.Value : defaultSourceId,
+                jlptLevel: e.JlptLevel,
+                sourceRef: NormalizeText(e.SourceRef),
+                sortOrder: e.SortOrder ?? idx,
+                sentenceJa: NormalizeText(e.SentenceJa)));
+        k.ReplaceExampleWords(examples);
     }
 
     private static KanjiResult<KanjiAdminDetailDto> MapDomainException(DomainException ex) => ex.Code switch

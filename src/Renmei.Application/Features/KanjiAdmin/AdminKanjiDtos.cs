@@ -8,6 +8,8 @@ namespace Renmei.Application.Features.KanjiAdmin;
 public enum KanjiError
 {
     NotFound,
+    RevisionNotFound,
+    CorruptRevisionSnapshot,
     Duplicate,
     NotEditable,
     InvalidStatusTransition,
@@ -71,6 +73,9 @@ public sealed record SaveKanjiRequest(
     IReadOnlyList<SaveExampleWordRequest>? ExampleWords);
 
 public sealed record ReturnDraftKanjiRequest(
+    [StringLength(500)] string? Reason = null);
+
+public sealed record RollbackKanjiRevisionRequest(
     [StringLength(500)] string? Reason = null);
 
 public sealed record AdminKanjiSummaryDto(

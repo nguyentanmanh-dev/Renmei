@@ -5,8 +5,25 @@ namespace Renmei.AdminWeb.Kanji;
 public sealed class AdminKanjiManagementState(IAdminKanjiClient kanjiClient)
 {
     private List<AdminKanjiSummaryItemDto> _items = [];
+    private List<AdminKanjiRevisionItemDto> _revisions = [];
 
     public IReadOnlyList<AdminKanjiSummaryItemDto> Items => _items;
+
+    public IReadOnlyList<AdminKanjiRevisionItemDto> Revisions => _revisions;
+
+    public AdminKanjiSummaryItemDto? SelectedKanji { get; private set; }
+
+    public string? SelectedKanjiETag { get; private set; }
+
+    public AdminKanjiRevisionItemDto? PendingRollbackRevision { get; private set; }
+
+    public string RollbackReason { get; set; } = string.Empty;
+
+    public bool IsLoadingRevisions { get; private set; }
+
+    public bool IsRollingBack { get; private set; }
+
+    public string? SuccessMessage { get; private set; }
 
     public int Page { get; private set; } = 1;
 
@@ -174,6 +191,150 @@ public sealed class AdminKanjiManagementState(IAdminKanjiClient kanjiClient)
         return LoadPageAsync(1, ct);
     }
 
+    public async Task OpenRevisionsAsync(AdminKanjiSummaryItemDto kanji, CancellationToken ct = default)
+    {
+        ArgumentNullException.ThrowIfNull(kanji);
+
+        SelectedKanji = kanji;
+        SelectedKanjiETag = null;
+        PendingRollbackRevision = null;
+        RollbackReason = string.Empty;
+        _revisions = [];
+        ClearAlerts();
+        IsLoadingRevisions = true;
+
+        try
+        {
+            var detailTask = kanjiClient.GetKanjiDetailAsync(kanji.Id, ct);
+            var revisionsTask = kanjiClient.ListRevisionsAsync(kanji.Id, ct);
+            await Task.WhenAll(detailTask, revisionsTask);
+
+            var detailRes = await detailTask;
+            if (!detailRes.IsSuccess || detailRes.Value is null)
+            {
+                SetError(detailRes.ErrorCode, detailRes.ErrorMessage ?? "Không thể tải chi tiết Kanji.");
+                return;
+            }
+
+            SelectedKanjiETag = detailRes.Value.ETag;
+            var refreshedSummary = detailRes.Value.Detail.ToSummaryItem();
+            SelectedKanji = refreshedSummary;
+            ReplaceItemInList(refreshedSummary);
+
+            var revRes = await revisionsTask;
+            if (!revRes.IsSuccess || revRes.Value is null)
+            {
+                SetError(revRes.ErrorCode, revRes.ErrorMessage ?? "Không thể tải lịch sử phiên bản Kanji.");
+                return;
+            }
+
+            _revisions = revRes.Value.OrderByDescending(r => r.Version).ToList();
+        }
+        finally
+        {
+            IsLoadingRevisions = false;
+        }
+    }
+
+    public void CloseRevisions()
+    {
+        SelectedKanji = null;
+        SelectedKanjiETag = null;
+        PendingRollbackRevision = null;
+        RollbackReason = string.Empty;
+        _revisions = [];
+    }
+
+    public void OpenRollbackConfirmation(AdminKanjiRevisionItemDto revision)
+    {
+        ArgumentNullException.ThrowIfNull(revision);
+        ClearAlerts();
+
+        if (SelectedKanji is null)
+        {
+            return;
+        }
+
+        if (SelectedKanji.IsArchived)
+        {
+            SetError("kanji-not-editable", "Chữ Kanji đang ở trạng thái Archived nên không thể khôi phục.");
+            return;
+        }
+
+        PendingRollbackRevision = revision;
+        RollbackReason = string.Empty;
+    }
+
+    public void CancelRollbackConfirmation()
+    {
+        PendingRollbackRevision = null;
+        RollbackReason = string.Empty;
+    }
+
+    public async Task ConfirmRollbackAsync(CancellationToken ct = default)
+    {
+        if (SelectedKanji is not { } targetKanji
+            || PendingRollbackRevision is not { } revision
+            || IsRollingBack)
+        {
+            return;
+        }
+
+        ClearAlerts();
+
+        if (string.IsNullOrWhiteSpace(SelectedKanjiETag))
+        {
+            SetError("precondition-required", "Thiếu ETag đồng thời (If-Match). Vui lòng tải lại lịch sử phiên bản.");
+            return;
+        }
+
+        IsRollingBack = true;
+        try
+        {
+            var priorVersion = targetKanji.Version;
+            var res = await kanjiClient.RollbackRevisionAsync(
+                targetKanji.Id,
+                revision.Version,
+                SelectedKanjiETag,
+                RollbackReason,
+                ct);
+
+            if (!res.IsSuccess || res.Value is null)
+            {
+                SetError(res.ErrorCode, res.ErrorMessage ?? "Không thể khôi phục phiên bản Kanji.");
+                return;
+            }
+
+            PendingRollbackRevision = null;
+            RollbackReason = string.Empty;
+
+            SelectedKanjiETag = res.Value.ETag;
+            var updatedSummary = res.Value.Detail.ToSummaryItem();
+            SelectedKanji = updatedSummary;
+            ReplaceItemInList(updatedSummary);
+
+            var revReload = await kanjiClient.ListRevisionsAsync(targetKanji.Id, ct);
+            if (revReload.IsSuccess && revReload.Value is not null)
+            {
+                _revisions = revReload.Value.OrderByDescending(r => r.Version).ToList();
+            }
+
+            SuccessMessage =
+                $"Đã khôi phục chữ {updatedSummary.Character} về nội dung bản v{revision.Version} " +
+                $"(tự lưu bản chụp v{priorVersion} vào KanjiRevisions và tăng lên phiên bản mới {updatedSummary.VersionLabel}).";
+        }
+        finally
+        {
+            IsRollingBack = false;
+        }
+    }
+
+    public void ClearAlerts()
+    {
+        ClearError();
+        SuccessMessage = null;
+    }
+
     public void ClearError()
     {
         ErrorMessage = null;
@@ -184,5 +345,15 @@ public sealed class AdminKanjiManagementState(IAdminKanjiClient kanjiClient)
     {
         ErrorCode = code;
         ErrorMessage = message;
+        SuccessMessage = null;
+    }
+
+    private void ReplaceItemInList(AdminKanjiSummaryItemDto updated)
+    {
+        var idx = _items.FindIndex(k => k.Id == updated.Id);
+        if (idx >= 0)
+        {
+            _items[idx] = updated;
+        }
     }
 }

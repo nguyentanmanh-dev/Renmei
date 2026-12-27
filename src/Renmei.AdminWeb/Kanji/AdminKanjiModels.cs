@@ -1,4 +1,5 @@
 using System.Globalization;
+using System.Text.Json;
 
 namespace Renmei.AdminWeb.Kanji;
 
@@ -164,7 +165,202 @@ public enum AdminKanjiOperationError
     Unauthorized,
     Forbidden,
     NotFound,
+    RevisionNotFound,
+    NotEditable,
+    IncompleteContent,
+    PreconditionFailed,
+    PreconditionRequired,
+    CorruptSnapshot,
     ApiUnavailable
+}
+
+public sealed record AdminKanjiReadingDto(
+    string Type,
+    string Kana,
+    string? Romaji);
+
+public sealed record AdminKanjiMeaningDto(
+    string Language,
+    string Type,
+    string Text);
+
+public sealed record AdminKanjiExampleWordDto(
+    string Word,
+    string Reading,
+    string MeaningVi,
+    string? SentenceJa);
+
+public sealed record AdminKanjiDetailDto(
+    int Id,
+    string Character,
+    int JlptLevel,
+    string Status,
+    int Version,
+    int? StrokeCount,
+    string? Radical,
+    string? MnemonicVi,
+    string? MnemonicImageUrl,
+    string? StrokeOrderAnimationUrl,
+    string? AudioUrl,
+    int SourceId,
+    Guid? CreatedBy,
+    DateTime CreatedAt,
+    DateTime? UpdatedAt,
+    DateTime? PublishedAt,
+    IReadOnlyList<AdminKanjiReadingDto>? Readings,
+    IReadOnlyList<AdminKanjiMeaningDto>? Meanings,
+    IReadOnlyList<AdminKanjiExampleWordDto>? ExampleWords,
+    Guid? UpdatedBy = null,
+    Guid? ReviewedBy = null,
+    DateTime? ReviewedAt = null)
+{
+    public AdminKanjiSummaryItemDto ToSummaryItem()
+    {
+        var hanViet = (Meanings ?? [])
+            .Where(m => string.Equals(m.Type, "HanViet", StringComparison.OrdinalIgnoreCase)
+                        && !string.IsNullOrWhiteSpace(m.Text))
+            .Select(m => m.Text.Trim())
+            .ToList();
+
+        return new AdminKanjiSummaryItemDto(
+            Id: Id,
+            Character: Character,
+            JlptLevel: JlptLevel,
+            Status: Status,
+            Version: Version,
+            HanViet: hanViet,
+            HasImage: !string.IsNullOrWhiteSpace(MnemonicImageUrl),
+            HasStrokeAnimation: !string.IsNullOrWhiteSpace(StrokeOrderAnimationUrl),
+            HasAudio: !string.IsNullOrWhiteSpace(AudioUrl));
+    }
+}
+
+public sealed record AdminKanjiDetailWithETagDto(
+    AdminKanjiDetailDto Detail,
+    string ETag);
+
+public sealed record ApiRollbackKanjiRevisionRequest(string? Reason = null);
+
+public sealed record AdminKanjiRevisionPreviewDto(
+    int JlptLevel,
+    string? MnemonicVi,
+    string HanVietDisplay,
+    int ReadingsCount,
+    int MeaningsCount,
+    int ExamplesCount,
+    bool HasCompleteMedia,
+    string PrettyJson);
+
+public sealed record AdminKanjiRevisionItemDto(
+    Guid Id,
+    int KanjiId,
+    int Version,
+    string ContentJson,
+    Guid? CreatedBy,
+    DateTime CreatedAt)
+{
+    private static readonly JsonSerializerOptions PrettyOptions = new()
+    {
+        WriteIndented = true
+    };
+
+    public string VersionLabel
+        => string.Create(CultureInfo.InvariantCulture, $"v{Version}");
+
+    public AdminKanjiRevisionPreviewDto? TryParsePreview()
+    {
+        if (string.IsNullOrWhiteSpace(ContentJson))
+        {
+            return null;
+        }
+
+        try
+        {
+            using var doc = JsonDocument.Parse(ContentJson);
+            var root = doc.RootElement;
+            if (root.ValueKind != JsonValueKind.Object)
+            {
+                return null;
+            }
+
+            var level = TryGetInt(root, "jlptLevel") ?? 5;
+            var mnemonic = TryGetString(root, "mnemonicVi");
+            var hasImg = !string.IsNullOrWhiteSpace(TryGetString(root, "mnemonicImageUrl"));
+            var hasAnim = !string.IsNullOrWhiteSpace(TryGetString(root, "strokeOrderAnimationUrl"));
+            var hasAudio = !string.IsNullOrWhiteSpace(TryGetString(root, "audioUrl"));
+
+            var readingsCount = TryGetArrayCount(root, "readings");
+            var examplesCount = TryGetArrayCount(root, "exampleWords");
+
+            var hanVietValues = new List<string>();
+            var meaningsCount = 0;
+            if (TryGetPropertyIgnoreCase(root, "meanings", out var meaningsEl) && meaningsEl.ValueKind == JsonValueKind.Array)
+            {
+                foreach (var m in meaningsEl.EnumerateArray())
+                {
+                    meaningsCount++;
+                    var type = TryGetString(m, "type");
+                    var text = TryGetString(m, "text");
+                    if ((string.Equals(type, "HanViet", StringComparison.OrdinalIgnoreCase)
+                         || (TryGetInt(m, "type") == 0))
+                        && !string.IsNullOrWhiteSpace(text))
+                    {
+                        hanVietValues.Add(text.Trim());
+                    }
+                }
+            }
+
+            var pretty = JsonSerializer.Serialize(root, PrettyOptions);
+            return new AdminKanjiRevisionPreviewDto(
+                JlptLevel: level,
+                MnemonicVi: mnemonic,
+                HanVietDisplay: hanVietValues.Count > 0 ? string.Join(", ", hanVietValues) : "—",
+                ReadingsCount: readingsCount,
+                MeaningsCount: meaningsCount,
+                ExamplesCount: examplesCount,
+                HasCompleteMedia: hasImg && hasAnim && hasAudio,
+                PrettyJson: pretty);
+        }
+        catch (JsonException)
+        {
+            return null;
+        }
+    }
+
+    private static bool TryGetPropertyIgnoreCase(JsonElement obj, string propertyName, out JsonElement value)
+    {
+        if (obj.ValueKind == JsonValueKind.Object)
+        {
+            foreach (var prop in obj.EnumerateObject())
+            {
+                if (string.Equals(prop.Name, propertyName, StringComparison.OrdinalIgnoreCase))
+                {
+                    value = prop.Value;
+                    return true;
+                }
+            }
+        }
+
+        value = default;
+        return false;
+    }
+
+    private static string? TryGetString(JsonElement obj, string propertyName)
+        => TryGetPropertyIgnoreCase(obj, propertyName, out var el) && el.ValueKind == JsonValueKind.String
+            ? el.GetString()
+            : null;
+
+    private static int? TryGetInt(JsonElement obj, string propertyName)
+        => TryGetPropertyIgnoreCase(obj, propertyName, out var el)
+           && el.ValueKind == JsonValueKind.Number
+           && el.TryGetInt32(out var val)
+            ? val
+            : null;
+
+    private static int TryGetArrayCount(JsonElement obj, string propertyName)
+        => TryGetPropertyIgnoreCase(obj, propertyName, out var el) && el.ValueKind == JsonValueKind.Array
+            ? el.GetArrayLength()
+            : 0;
 }
 
 public sealed record AdminKanjiOperationResult<T>(

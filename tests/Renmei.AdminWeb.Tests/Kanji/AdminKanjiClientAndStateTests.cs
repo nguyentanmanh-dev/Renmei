@@ -14,14 +14,20 @@ public sealed class AdminKanjiClientAndStateTests
     private sealed class RecordingHttpHandler(
         Func<HttpRequestMessage, HttpResponseMessage> responder) : HttpMessageHandler
     {
-        public List<(HttpMethod Method, Uri? Uri)> Requests { get; } = [];
+        public List<(HttpMethod Method, Uri? Uri, string? IfMatch, string? Body)> Requests { get; } = [];
 
-        protected override Task<HttpResponseMessage> SendAsync(
+        protected override async Task<HttpResponseMessage> SendAsync(
             HttpRequestMessage request,
             CancellationToken cancellationToken)
         {
-            Requests.Add((request.Method, request.RequestUri));
-            return Task.FromResult(responder(request));
+            var body = request.Content is null
+                ? null
+                : await request.Content.ReadAsStringAsync(cancellationToken);
+            var ifMatch = request.Headers.TryGetValues("If-Match", out var values)
+                ? string.Join(",", values)
+                : null;
+            Requests.Add((request.Method, request.RequestUri, ifMatch, body));
+            return responder(request);
         }
     }
 
@@ -37,6 +43,7 @@ public sealed class AdminKanjiClientAndStateTests
     private sealed class FakeAdminKanjiClient : IAdminKanjiClient
     {
         public List<AdminKanjiQuery> Queries { get; } = [];
+        public List<(int KanjiId, int Version, string ETag, string? Reason)> Rollbacks { get; } = [];
 
         public AdminKanjiQuery? LastQuery => Queries.Count == 0 ? null : Queries[^1];
 
@@ -44,12 +51,44 @@ public sealed class AdminKanjiClientAndStateTests
             q => AdminKanjiOperationResult<AdminPagedKanjiDto>.Success(
                 new AdminPagedKanjiDto([], q.Page, q.PageSize, 0, 0));
 
+        public Func<int, AdminKanjiOperationResult<AdminKanjiDetailWithETagDto>> OnGetDetail { get; set; } =
+            id => AdminKanjiOperationResult<AdminKanjiDetailWithETagDto>.Fail(
+                AdminKanjiOperationError.NotFound, "Not found", "kanji-not-found");
+
+        public Func<int, AdminKanjiOperationResult<IReadOnlyList<AdminKanjiRevisionItemDto>>> OnListRevisions { get; set; } =
+            _ => AdminKanjiOperationResult<IReadOnlyList<AdminKanjiRevisionItemDto>>.Success([]);
+
+        public Func<int, int, string, string?, AdminKanjiOperationResult<AdminKanjiDetailWithETagDto>> OnRollback { get; set; } =
+            (_, _, _, _) => AdminKanjiOperationResult<AdminKanjiDetailWithETagDto>.Fail(
+                AdminKanjiOperationError.RevisionNotFound, "Not found", "kanji-revision-not-found");
+
         public Task<AdminKanjiOperationResult<AdminPagedKanjiDto>> ListKanjiAsync(
             AdminKanjiQuery query,
             CancellationToken ct = default)
         {
             Queries.Add(query);
             return Task.FromResult(OnList(query));
+        }
+
+        public Task<AdminKanjiOperationResult<AdminKanjiDetailWithETagDto>> GetKanjiDetailAsync(
+            int id,
+            CancellationToken ct = default)
+            => Task.FromResult(OnGetDetail(id));
+
+        public Task<AdminKanjiOperationResult<IReadOnlyList<AdminKanjiRevisionItemDto>>> ListRevisionsAsync(
+            int id,
+            CancellationToken ct = default)
+            => Task.FromResult(OnListRevisions(id));
+
+        public Task<AdminKanjiOperationResult<AdminKanjiDetailWithETagDto>> RollbackRevisionAsync(
+            int id,
+            int targetVersion,
+            string eTag,
+            string? reason = null,
+            CancellationToken ct = default)
+        {
+            Rollbacks.Add((id, targetVersion, eTag, reason));
+            return Task.FromResult(OnRollback(id, targetVersion, eTag, reason));
         }
     }
 
@@ -283,5 +322,113 @@ public sealed class AdminKanjiClientAndStateTests
         state.LevelFilter = "N9";
         await state.ApplyFiltersAsync();
         Assert.Equal("invalid-jlpt-level", state.ErrorCode);
+    }
+
+    [Fact]
+    [Trait("Requirement", "FR-010")]
+    public async Task AdminKanjiClient_and_State_handle_revisions_list_ETag_capture_and_rollback_end_to_end()
+    {
+        var nowUtc = new DateTime(2026, 12, 27, 9, 0, 0, DateTimeKind.Utc);
+        var rev1Json = "{\"id\":101,\"character\":\"日\",\"jlptLevel\":5,\"version\":1,\"mnemonicVi\":\"Mặt trời v1\",\"mnemonicImageUrl\":\"/img.webp\",\"strokeOrderAnimationUrl\":\"/a.gif\",\"audioUrl\":\"/a.mp3\",\"readings\":[{\"type\":\"On\",\"kana\":\"ニチ\"}],\"meanings\":[{\"language\":\"vi\",\"type\":\"HanViet\",\"text\":\"NHẬT\",\"sortOrder\":0}],\"exampleWords\":[{\"word\":\"日本\",\"reading\":\"にほん\",\"meaningVi\":\"Nhật Bản\"}]}";
+
+        var detailV2 = new AdminKanjiDetailDto(
+            101, "日", 4, "Published", 2, 4, "日", "Mặt trời v2", "/img.webp", "/a.gif", "/a.mp3", 1,
+            null, nowUtc, nowUtc, nowUtc,
+            [new AdminKanjiReadingDto("On", "ニチ", "nichi")],
+            [new AdminKanjiMeaningDto("vi", "HanViet", "NHẬT V2")],
+            []);
+
+        var detailV3RolledBack = detailV2 with
+        {
+            JlptLevel = 5,
+            Version = 3,
+            MnemonicVi = "Mặt trời v1",
+            Meanings = [new AdminKanjiMeaningDto("vi", "HanViet", "NHẬT")]
+        };
+
+        var rev1 = new AdminKanjiRevisionItemDto(Guid.NewGuid(), 101, 1, rev1Json, null, nowUtc);
+        var rev2 = new AdminKanjiRevisionItemDto(Guid.NewGuid(), 101, 2, "{\"id\":101,\"character\":\"日\",\"jlptLevel\":4,\"version\":2,\"mnemonicVi\":\"Mặt trời v2\"}", null, nowUtc.AddMinutes(5));
+
+        var handler = new RecordingHttpHandler(req =>
+        {
+            if (req.Method == HttpMethod.Get && req.RequestUri!.AbsolutePath == "/api/v1/admin/kanji/101")
+            {
+                var resp = JsonResponse(HttpStatusCode.OK, detailV2);
+                resp.Headers.TryAddWithoutValidation("ETag", "\"AAAAAAAAB9E=\"");
+                return resp;
+            }
+
+            if (req.Method == HttpMethod.Get && req.RequestUri!.AbsolutePath == "/api/v1/admin/kanji/101/revisions")
+            {
+                return JsonResponse(HttpStatusCode.OK, new[] { rev1 });
+            }
+
+            if (req.Method == HttpMethod.Post && req.RequestUri!.AbsolutePath == "/api/v1/admin/kanji/101/revisions/1/rollback")
+            {
+                var resp = JsonResponse(HttpStatusCode.OK, detailV3RolledBack);
+                resp.Headers.TryAddWithoutValidation("ETag", "\"AAAAAAAAB9F=\"");
+                return resp;
+            }
+
+            return new HttpResponseMessage(HttpStatusCode.NotFound);
+        });
+
+        var httpClient = new AdminKanjiClient(new SingleClientFactory(handler), NullLogger<AdminKanjiClient>.Instance);
+
+        var detailRes = await httpClient.GetKanjiDetailAsync(101);
+        Assert.True(detailRes.IsSuccess);
+        Assert.Equal("\"AAAAAAAAB9E=\"", detailRes.Value!.ETag);
+
+        var revListRes = await httpClient.ListRevisionsAsync(101);
+        Assert.True(revListRes.IsSuccess);
+        var preview = revListRes.Value![0].TryParsePreview();
+        Assert.NotNull(preview);
+        Assert.Equal("NHẬT", preview.HanVietDisplay);
+        Assert.True(preview.HasCompleteMedia);
+
+        var rollbackRes = await httpClient.RollbackRevisionAsync(101, 1, "\"AAAAAAAAB9E=\"", "Sửa nhầm v2");
+        Assert.True(rollbackRes.IsSuccess);
+        Assert.Equal(3, rollbackRes.Value!.Detail.Version);
+        Assert.Equal("\"AAAAAAAAB9F=\"", rollbackRes.Value.ETag);
+        Assert.Equal("\"AAAAAAAAB9E=\"", handler.Requests[2].IfMatch);
+        var sentRollbackBody = JsonSerializer.Deserialize<ApiRollbackKanjiRevisionRequest>(handler.Requests[2].Body!, JsonOptions);
+        Assert.Equal("Sửa nhầm v2", sentRollbackBody!.Reason);
+
+        // Kiểm tra State: mở lịch sử -> xác nhận rollback -> cập nhật row Version lên v3 & tải lại danh sách bản chụp [v2, v1]
+        var listCallCount = 0;
+        var fakeClient = new FakeAdminKanjiClient
+        {
+            OnList = q => AdminKanjiOperationResult<AdminPagedKanjiDto>.Success(
+                new AdminPagedKanjiDto([detailV2.ToSummaryItem()], q.Page, q.PageSize, 1, 1)),
+            OnGetDetail = _ => AdminKanjiOperationResult<AdminKanjiDetailWithETagDto>.Success(
+                new AdminKanjiDetailWithETagDto(detailV2, "\"AAAAAAAAB9E=\"")),
+            OnListRevisions = _ =>
+            {
+                listCallCount++;
+                return AdminKanjiOperationResult<IReadOnlyList<AdminKanjiRevisionItemDto>>.Success(
+                    listCallCount == 1 ? [rev1] : [rev2, rev1]);
+            },
+            OnRollback = (_, _, _, _) => AdminKanjiOperationResult<AdminKanjiDetailWithETagDto>.Success(
+                new AdminKanjiDetailWithETagDto(detailV3RolledBack, "\"AAAAAAAAB9F=\""))
+        };
+
+        var state = new AdminKanjiManagementState(fakeClient);
+        await state.InitializeAsync();
+        await state.OpenRevisionsAsync(state.Items[0]);
+
+        Assert.Equal("\"AAAAAAAAB9E=\"", state.SelectedKanjiETag);
+        Assert.Single(state.Revisions);
+
+        state.OpenRollbackConfirmation(state.Revisions[0]);
+        state.RollbackReason = "Khôi phục v1";
+        await state.ConfirmRollbackAsync();
+
+        Assert.Null(state.PendingRollbackRevision);
+        Assert.Equal(3, state.Items[0].Version);
+        Assert.Equal(5, state.Items[0].JlptLevel);
+        Assert.Equal("NHẬT", state.Items[0].HanVietDisplay);
+        Assert.Equal([2, 1], state.Revisions.Select(r => r.Version));
+        Assert.Contains("v3", state.SuccessMessage, StringComparison.Ordinal);
+        Assert.Single(fakeClient.Rollbacks);
     }
 }

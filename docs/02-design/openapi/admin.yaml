@@ -313,6 +313,91 @@ paths:
         '429':
           $ref: '#/components/responses/TooManyRequests'
 
+  /kanji/{id}/revisions/{version}:
+    get:
+      operationId: adminGetKanjiRevision
+      summary: Xem chi tiết bản chụp JSON của một phiên bản Kanji cụ thể (FR-010 AC-03)
+      tags:
+        - Admin Kanji Management
+      x-requirements:
+        - FR-010
+      parameters:
+        - $ref: '#/components/parameters/KanjiIdParam'
+        - name: version
+          in: path
+          required: true
+          schema:
+            type: integer
+            minimum: 1
+      responses:
+        '200':
+          description: Chi tiết bản chụp KanjiRevision
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/KanjiRevisionDto'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+
+  /kanji/{id}/revisions/{version}/rollback:
+    post:
+      operationId: adminRollbackKanjiRevision
+      summary: Khôi phục (rollback) Kanji về nội dung của một phiên bản KanjiRevision lịch sử (tự chụp phiên bản hiện tại và tăng Version tiến, ghi AuditLogs)
+      tags:
+        - Admin Kanji Management
+      x-requirements:
+        - FR-010
+        - FR-013
+      parameters:
+        - $ref: '#/components/parameters/KanjiIdParam'
+        - name: version
+          in: path
+          required: true
+          schema:
+            type: integer
+            minimum: 1
+        - $ref: '#/components/parameters/IfMatchHeader'
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RollbackKanjiRevisionRequest'
+      responses:
+        '200':
+          description: Khôi phục thành công, trả về KanjiAdminDetailDto với Version tăng tiến và ETag mới
+          headers:
+            ETag:
+              $ref: '#/components/headers/ETagHeader'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/KanjiAdminDetailDto'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '412':
+          $ref: '#/components/responses/PreconditionFailed'
+        '422':
+          description: Bản chụp JSON của phiên bản bị lỗi hoặc không tương thích
+        '428':
+          $ref: '#/components/responses/PreconditionRequired'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+
   # FR-011: Quản lý tài khoản user và an toàn hệ thống
   /users:
     get:
@@ -1223,6 +1308,15 @@ components:
         createdAt:
           type: string
           format: date-time
+
+    RollbackKanjiRevisionRequest:
+      type: object
+      properties:
+        reason:
+          type: string
+          maxLength: 500
+          nullable: true
+          example: "Khôi phục về bản v1 do bản v2 ghi nhầm âm Hán Việt"
 
     PagedAdminKanjiResponse:
       type: object

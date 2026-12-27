@@ -101,6 +101,15 @@ public sealed class ApplicationDbContext(DbContextOptions<ApplicationDbContext> 
                     "ReviewLogs is append-only; updating or deleting review log entries is prohibited.");
             }
         }
+
+        foreach (var entry in ChangeTracker.Entries<KanjiRevision>())
+        {
+            if (entry.State is EntityState.Modified or EntityState.Deleted)
+            {
+                throw new InvalidOperationException(
+                    "KanjiRevisions is append-only; updating or deleting historical revision snapshots is prohibited.");
+            }
+        }
     }
 
     public async Task<TResult> ExecuteInTransactionAsync<TResult>(
