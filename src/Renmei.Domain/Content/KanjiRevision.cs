@@ -1,3 +1,5 @@
+using Renmei.Domain.Learning;
+
 namespace Renmei.Domain.Content;
 
 public class KanjiRevision
@@ -11,6 +13,11 @@ public class KanjiRevision
         Guid? createdBy,
         DateTime createdAtUtc)
     {
+        if (kanjiId <= 0)
+        {
+            throw new ArgumentOutOfRangeException(nameof(kanjiId), "KanjiId must be positive.");
+        }
+
         if (version < 1)
         {
             throw new ArgumentOutOfRangeException(nameof(version), "Version must be at least 1.");
@@ -26,7 +33,7 @@ public class KanjiRevision
         Version = version;
         ContentJson = contentJson;
         CreatedBy = createdBy;
-        CreatedAt = createdAtUtc;
+        CreatedAt = StudyDateResolver.NormalizeToUtc(createdAtUtc);
     }
 
     public Guid Id { get; private set; }

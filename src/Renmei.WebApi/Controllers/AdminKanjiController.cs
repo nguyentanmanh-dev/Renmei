@@ -45,6 +45,44 @@ public sealed class AdminKanjiController(IAdminKanjiService service) : Controlle
         return revisions is null ? NotFound() : Ok(revisions);
     }
 
+    [HttpGet("{id:int}/revisions/{version:int}", Name = "adminGetKanjiRevision")]
+    [ProducesResponseType<KanjiRevisionDto>(StatusCodes.Status200OK)]
+    [ProducesResponseType(StatusCodes.Status404NotFound)]
+    public async Task<ActionResult<KanjiRevisionDto>> GetRevision(int id, int version, CancellationToken ct)
+    {
+        var revision = await service.GetRevisionAsync(id, version, ct);
+        return revision is null ? NotFound() : Ok(revision);
+    }
+
+    [HttpPost("{id:int}/revisions/{version:int}/rollback", Name = "adminRollbackKanjiRevision")]
+    [ProducesResponseType<KanjiAdminDetailDto>(StatusCodes.Status200OK)]
+    [ProducesResponseType(StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(StatusCodes.Status404NotFound)]
+    [ProducesResponseType(StatusCodes.Status409Conflict)]
+    [ProducesResponseType(StatusCodes.Status412PreconditionFailed)]
+    [ProducesResponseType(StatusCodes.Status422UnprocessableEntity)]
+    [ProducesResponseType(StatusCodes.Status428PreconditionRequired)]
+    public async Task<ActionResult<KanjiAdminDetailDto>> RollbackRevision(
+        int id,
+        int version,
+        [FromBody(EmptyBodyBehavior = EmptyBodyBehavior.Allow)] RollbackKanjiRevisionRequest? body = null,
+        CancellationToken ct = default)
+    {
+        if (!TryExtractIfMatch(out var rowVersion, out var problem))
+        {
+            return problem!;
+        }
+
+        var res = await service.RollbackToRevisionAsync(id, version, rowVersion, body?.Reason, ct);
+        if (!res.IsSuccess)
+        {
+            return MapError(res);
+        }
+
+        Response.Headers.ETag = ETagHelper.ToETag(res.Value!.RowVersion);
+        return Ok(res.Value);
+    }
+
     [HttpPost(Name = "adminCreateKanji")]
     [ProducesResponseType<KanjiAdminDetailDto>(StatusCodes.Status201Created)]
     [ProducesResponseType(StatusCodes.Status400BadRequest)]
@@ -206,6 +244,8 @@ public sealed class AdminKanjiController(IAdminKanjiService service) : Controlle
     private ActionResult MapError<T>(KanjiResult<T> res) => res.Error switch
     {
         KanjiError.NotFound => Problem(statusCode: 404, type: "kanji-not-found", title: "Kanji not found.", detail: res.Detail),
+        KanjiError.RevisionNotFound => Problem(statusCode: 404, type: "kanji-revision-not-found", title: "Kanji revision not found.", detail: res.Detail),
+        KanjiError.CorruptRevisionSnapshot => Problem(statusCode: 422, type: "kanji-revision-corrupt", title: "Kanji revision snapshot is invalid or corrupt.", detail: res.Detail),
         KanjiError.Duplicate => Problem(statusCode: 409, type: "kanji-duplicate", title: "Kanji already exists.", detail: res.Detail),
         KanjiError.NotEditable => Problem(statusCode: 409, type: "kanji-not-editable", title: "Kanji cannot be edited in its current status.", detail: res.Detail),
         KanjiError.InvalidStatusTransition => Problem(statusCode: 409, type: "kanji-invalid-status-transition", title: "Invalid kanji status transition.", detail: res.Detail),

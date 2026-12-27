@@ -50,7 +50,10 @@ public sealed class KanjiManagementComponentTests
     }
 
     private sealed class StubKanjiClient(
-        Func<AdminKanjiQuery, AdminKanjiOperationResult<AdminPagedKanjiDto>> handler) : IAdminKanjiClient
+        Func<AdminKanjiQuery, AdminKanjiOperationResult<AdminPagedKanjiDto>> handler,
+        Func<int, AdminKanjiOperationResult<AdminKanjiDetailWithETagDto>>? detailHandler = null,
+        Func<int, AdminKanjiOperationResult<IReadOnlyList<AdminKanjiRevisionItemDto>>>? revisionsHandler = null,
+        Func<int, int, string, string?, AdminKanjiOperationResult<AdminKanjiDetailWithETagDto>>? rollbackHandler = null) : IAdminKanjiClient
     {
         public AdminKanjiQuery? LastQuery { get; private set; }
 
@@ -61,6 +64,32 @@ public sealed class KanjiManagementComponentTests
             LastQuery = query;
             return Task.FromResult(handler(query));
         }
+
+        public Task<AdminKanjiOperationResult<AdminKanjiDetailWithETagDto>> GetKanjiDetailAsync(
+            int id,
+            CancellationToken ct = default)
+            => Task.FromResult(detailHandler is not null
+                ? detailHandler(id)
+                : AdminKanjiOperationResult<AdminKanjiDetailWithETagDto>.Fail(
+                    AdminKanjiOperationError.NotFound, "Not found", "kanji-not-found"));
+
+        public Task<AdminKanjiOperationResult<IReadOnlyList<AdminKanjiRevisionItemDto>>> ListRevisionsAsync(
+            int id,
+            CancellationToken ct = default)
+            => Task.FromResult(revisionsHandler is not null
+                ? revisionsHandler(id)
+                : AdminKanjiOperationResult<IReadOnlyList<AdminKanjiRevisionItemDto>>.Success([]));
+
+        public Task<AdminKanjiOperationResult<AdminKanjiDetailWithETagDto>> RollbackRevisionAsync(
+            int id,
+            int targetVersion,
+            string eTag,
+            string? reason = null,
+            CancellationToken ct = default)
+            => Task.FromResult(rollbackHandler is not null
+                ? rollbackHandler(id, targetVersion, eTag, reason)
+                : AdminKanjiOperationResult<AdminKanjiDetailWithETagDto>.Fail(
+                    AdminKanjiOperationError.RevisionNotFound, "Not found", "kanji-revision-not-found"));
     }
 
     private static AdminAuthSession CreateSession(params string[] roles)
@@ -232,5 +261,56 @@ public sealed class KanjiManagementComponentTests
         Assert.Contains("data-testid=\"kanji-error-alert\"", html, StringComparison.Ordinal);
         Assert.Contains("Không thể kết nối tới máy chủ API", html, StringComparison.Ordinal);
         Assert.Contains("(api-unavailable)", html, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    [Trait("Requirement", "FR-010")]
+    public async Task KanjiManagementPanel_renders_revision_history_panel_and_rollback_confirmation_modal()
+    {
+        var nowUtc = new DateTime(2026, 12, 27, 9, 30, 0, DateTimeKind.Utc);
+        var kanjiSummary = new AdminKanjiSummaryItemDto(101, "日", 5, "Published", 2, ["NHẬT"], true, true, true);
+        var detail = new AdminKanjiDetailDto(
+            101, "日", 5, "Published", 2, 4, "日", "Bản v2", "/img.webp", "/a.gif", "/a.mp3", 1,
+            null, nowUtc, nowUtc, nowUtc,
+            [new AdminKanjiReadingDto("On", "ニチ", "nichi")],
+            [new AdminKanjiMeaningDto("vi", "HanViet", "NHẬT")],
+            []);
+        var rev1 = new AdminKanjiRevisionItemDto(
+            Guid.NewGuid(),
+            101,
+            1,
+            "{\"id\":101,\"character\":\"日\",\"jlptLevel\":5,\"version\":1,\"mnemonicVi\":\"Mặt trời bản v1\",\"mnemonicImageUrl\":\"/img.webp\",\"strokeOrderAnimationUrl\":\"/a.gif\",\"audioUrl\":\"/a.mp3\",\"readings\":[{\"type\":\"On\",\"kana\":\"ニチ\"}],\"meanings\":[{\"language\":\"vi\",\"type\":\"HanViet\",\"text\":\"NHẬT\",\"sortOrder\":0}],\"exampleWords\":[]}",
+            null,
+            nowUtc);
+
+        var client = new StubKanjiClient(
+            q => AdminKanjiOperationResult<AdminPagedKanjiDto>.Success(
+                new AdminPagedKanjiDto([kanjiSummary], q.Page, q.PageSize, 1, 1)),
+            detailHandler: _ => AdminKanjiOperationResult<AdminKanjiDetailWithETagDto>.Success(
+                new AdminKanjiDetailWithETagDto(detail, "\"AAAAAAAAB9E=\"")),
+            revisionsHandler: _ => AdminKanjiOperationResult<IReadOnlyList<AdminKanjiRevisionItemDto>>.Success([rev1]));
+
+        var state = new AdminKanjiManagementState(client);
+        await state.InitializeAsync();
+        await state.OpenRevisionsAsync(kanjiSummary);
+        state.OpenRollbackConfirmation(rev1);
+
+        var html = await RenderAsync<KanjiManagementPanel>(
+            CreateSession("Editor"),
+            client,
+            state,
+            new Dictionary<string, object?>
+            {
+                [nameof(KanjiManagementPanel.StateOverride)] = state,
+                [nameof(KanjiManagementPanel.AutoInitialize)] = false
+            });
+
+        Assert.Contains("data-testid=\"kanji-revisions-panel\"", html, StringComparison.Ordinal);
+        Assert.Contains("data-testid=\"kanji-revision-item-1\"", html, StringComparison.Ordinal);
+        Assert.Contains("Mặt trời bản v1", html, StringComparison.Ordinal);
+        Assert.Contains("data-testid=\"btn-rollback-revision-1\"", html, StringComparison.Ordinal);
+        Assert.Contains("data-testid=\"modal-confirm-kanji-rollback\"", html, StringComparison.Ordinal);
+        Assert.Contains("data-testid=\"input-rollback-reason\"", html, StringComparison.Ordinal);
+        Assert.Contains("Xác nhận khôi phục v1", html, StringComparison.Ordinal);
     }
 }

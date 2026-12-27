@@ -13,4 +13,11 @@ public interface IAdminKanjiService
     Task<KanjiResult<KanjiAdminDetailDto>> PublishAsync(int id, byte[] expectedVersion, CancellationToken ct);
     Task<KanjiResult<KanjiAdminDetailDto>> ArchiveAsync(int id, byte[] expectedVersion, CancellationToken ct);
     Task<IReadOnlyList<KanjiRevisionDto>?> ListRevisionsAsync(int id, CancellationToken ct);
+    Task<KanjiRevisionDto?> GetRevisionAsync(int id, int version, CancellationToken ct);
+    Task<KanjiResult<KanjiAdminDetailDto>> RollbackToRevisionAsync(
+        int id,
+        int targetVersion,
+        byte[] expectedVersion,
+        string? reason,
+        CancellationToken ct);
 }

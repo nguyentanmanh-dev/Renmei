@@ -31,6 +31,7 @@ public sealed class FluentValidationActionFilter : IAsyncActionFilter, IOrderedF
         foreach (var parameter in context.ActionDescriptor.Parameters)
         {
             if (parameter.BindingInfo?.BindingSource == BindingSource.Body
+                && parameter.BindingInfo.EmptyBodyBehavior != EmptyBodyBehavior.Allow
                 && (!context.ActionArguments.TryGetValue(parameter.Name, out var bodyArg) || bodyArg is null))
             {
                 var missingBodyProblem = ProblemDetailsHelper.CreateValidationProblem(

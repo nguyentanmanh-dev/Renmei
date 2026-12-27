@@ -733,4 +733,233 @@ public sealed class AdminKanjiServiceTests
         Assert.Single(intact.Readings);
         Assert.Equal(0, await checkCtx.KanjiRevisions.CountAsync(r => r.KanjiId == id));
     }
+
+    [Fact]
+    [Trait("Requirement", "FR-010")]
+    [Trait("Requirement", "FR-013")]
+    public async Task Published_edits_accumulate_ordered_JSON_snapshots_and_RollbackToRevision_restores_content_preserves_prior_version_and_increments_version()
+    {
+        var db = new TestDb();
+        await SeedDefaultSourceAsync(db);
+
+        int id;
+        byte[] rowVersion = [3, 3, 3, 3, 3, 3, 3, 3];
+
+        var v1Request = SampleRequest(
+            "火",
+            jlptLevel: 5,
+            mnemonic: "Ngọn lửa bùng cháy — bản v1",
+            imageUrl: "/media/n5/image/706b-v1.webp",
+            animationUrl: "/media/n5/stroke/706b-v1.gif",
+            audioUrl: "/media/n5/audio/706b-v1.mp3") with
+        {
+            StrokeCount = 4,
+            Radical = "火",
+            Readings =
+            [
+                new SaveReadingRequest(ReadingType.On, "カ", "ka"),
+                new SaveReadingRequest(ReadingType.Kun, "ひ", "hi")
+            ],
+            Meanings =
+            [
+                new SaveMeaningRequest("vi", MeaningType.HanViet, "HỎA", 0),
+                new SaveMeaningRequest("vi", MeaningType.Meaning, "lửa", 1)
+            ],
+            ExampleWords =
+            [
+                new SaveExampleWordRequest("火曜日", "かようび", "thứ Ba", "明日は火曜日です。")
+            ]
+        };
+
+        await using (var createCtx = db.NewContext())
+        {
+            var created = await new AdminKanjiService(createCtx, new StubCurrentUser())
+                .CreateAsync(v1Request, CancellationToken.None);
+            Assert.True(created.IsSuccess);
+            id = created.Value!.Id;
+        }
+
+        await using (var rvCtx = db.NewContext())
+        {
+            var entity = await rvCtx.Kanji.SingleAsync(k => k.Id == id);
+            entity.SetRowVersion(rowVersion);
+            await rvCtx.SaveChangesAsync();
+        }
+
+        await using (var submitCtx = db.NewContext())
+        {
+            Assert.True((await new AdminKanjiService(submitCtx, new StubCurrentUser()).SubmitReviewAsync(id, rowVersion, CancellationToken.None)).IsSuccess);
+        }
+
+        await using (var pubCtx = db.NewContext())
+        {
+            var pub = await new AdminKanjiService(pubCtx, new StubCurrentUser()).PublishAsync(id, rowVersion, CancellationToken.None);
+            Assert.True(pub.IsSuccess);
+            Assert.Equal(1, pub.Value!.Version);
+        }
+
+        // Sửa lần 1 sau Publish (v1 -> v2): tự chụp v1 vào KanjiRevisions
+        var v2Request = v1Request with
+        {
+            JlptLevel = 4,
+            MnemonicVi = "Ngọn lửa — bản v2",
+            Meanings = [new SaveMeaningRequest("vi", MeaningType.HanViet, "HỎA V2", 0)]
+        };
+        await using (var edit1Ctx = db.NewContext())
+        {
+            var res = await new AdminKanjiService(edit1Ctx, new StubCurrentUser())
+                .UpdateAsync(id, rowVersion, v2Request, CancellationToken.None);
+            Assert.True(res.IsSuccess);
+            Assert.Equal(2, res.Value!.Version);
+        }
+
+        // Sửa lần 2 sau Publish (v2 -> v3): tự chụp v2 vào KanjiRevisions
+        var v3Request = v2Request with
+        {
+            MnemonicVi = "Ngọn lửa — bản v3 (nhập nhầm)",
+            Readings = [new SaveReadingRequest(ReadingType.On, "カ", "ka")],
+            ExampleWords = [new SaveExampleWordRequest("花火", "はなび", "pháo hoa", "花火を見ます。")]
+        };
+        await using (var edit2Ctx = db.NewContext())
+        {
+            var res = await new AdminKanjiService(edit2Ctx, new StubCurrentUser())
+                .UpdateAsync(id, rowVersion, v3Request, CancellationToken.None);
+            Assert.True(res.IsSuccess);
+            Assert.Equal(3, res.Value!.Version);
+        }
+
+        // Kiểm tra danh sách & tra cứu từng phiên bản
+        await using (var revCtx = db.NewContext())
+        {
+            var svc = new AdminKanjiService(revCtx, new StubCurrentUser());
+            var list = await svc.ListRevisionsAsync(id, CancellationToken.None);
+            Assert.NotNull(list);
+            Assert.Equal([2, 1], list.Select(r => r.Version));
+
+            var rev1 = await svc.GetRevisionAsync(id, 1, CancellationToken.None);
+            Assert.NotNull(rev1);
+            Assert.Contains("Ngọn lửa bùng cháy — bản v1", rev1.ContentJson);
+            Assert.Null(await svc.GetRevisionAsync(id, 99, CancellationToken.None));
+        }
+
+        // Rollback từ v3 về v1 -> tự chụp v3, khôi phục toàn bộ nội dung v1, tăng Version lên v4 và ghi ROLLBACK_KANJI
+        await using (var rollback1Ctx = db.NewContext())
+        {
+            var rolledBack = await new AdminKanjiService(rollback1Ctx, new StubCurrentUser())
+                .RollbackToRevisionAsync(id, 1, rowVersion, "Khôi phục về bản v1 chuẩn", CancellationToken.None);
+
+            Assert.True(rolledBack.IsSuccess);
+            Assert.Equal(KanjiStatus.Published, rolledBack.Value!.Status);
+            Assert.Equal(4, rolledBack.Value.Version);
+            Assert.Equal(5, rolledBack.Value.JlptLevel);
+            Assert.Equal("Ngọn lửa bùng cháy — bản v1", rolledBack.Value.MnemonicVi);
+            Assert.Equal("/media/n5/image/706b-v1.webp", rolledBack.Value.MnemonicImageUrl);
+            Assert.Equal(2, rolledBack.Value.Readings.Count);
+            Assert.Equal(2, rolledBack.Value.Meanings.Count);
+            Assert.Contains(rolledBack.Value.Meanings, m => m.Text == "HỎA");
+            Assert.Single(rolledBack.Value.ExampleWords);
+            Assert.Equal("火曜日", rolledBack.Value.ExampleWords[0].Word);
+        }
+
+        // Lịch sử giờ có đủ [3, 2, 1] và ta có thể Rollback tiếp sang v3 (v4 -> v5, tự chụp v4!)
+        await using (var rollback2Ctx = db.NewContext())
+        {
+            var svc = new AdminKanjiService(rollback2Ctx, new StubCurrentUser());
+            var afterFirstRollback = await svc.ListRevisionsAsync(id, CancellationToken.None);
+            Assert.Equal([3, 2, 1], afterFirstRollback!.Select(r => r.Version));
+
+            var rolledToV3 = await svc.RollbackToRevisionAsync(id, 3, rowVersion, "Quay lại v3", CancellationToken.None);
+            Assert.True(rolledToV3.IsSuccess);
+            Assert.Equal(5, rolledToV3.Value!.Version);
+            Assert.Equal("Ngọn lửa — bản v3 (nhập nhầm)", rolledToV3.Value.MnemonicVi);
+            Assert.Equal("花火", rolledToV3.Value.ExampleWords[0].Word);
+        }
+
+        await using var auditCtx = db.NewContext();
+        var revisionsFinal = await auditCtx.KanjiRevisions.Where(r => r.KanjiId == id).OrderByDescending(r => r.Version).ToListAsync();
+        Assert.Equal([4, 3, 2, 1], revisionsFinal.Select(r => r.Version));
+
+        var rollbackAudits = await auditCtx.AuditLogs.Where(a => a.Action == "ROLLBACK_KANJI").ToListAsync();
+        Assert.Equal(2, rollbackAudits.Count);
+        Assert.Contains("\"fromVersion\":3", rollbackAudits[0].DetailsJson, StringComparison.Ordinal);
+        Assert.Contains("\"rolledBackToVersion\":1", rollbackAudits[0].DetailsJson, StringComparison.Ordinal);
+        Assert.Contains("\"newVersion\":4", rollbackAudits[0].DetailsJson, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    [Trait("Requirement", "FR-010")]
+    [Trait("Requirement", "FR-005")]
+    public async Task RollbackToRevisionAsync_rejects_missing_stale_archived_corrupt_and_incomplete_snapshots_without_orphan_revisions()
+    {
+        var db = new TestDb();
+        var source = await SeedDefaultSourceAsync(db);
+
+        int id;
+        byte[] rowVersion = [4, 4, 4, 4, 4, 4, 4, 4];
+
+        await using (var createCtx = db.NewContext())
+        {
+            var created = await new AdminKanjiService(createCtx, new StubCurrentUser())
+                .CreateAsync(
+                    SampleRequest(
+                        "水",
+                        mnemonic: "Bản v1 hợp lệ",
+                        imageUrl: "/media/n5/image/6c34.webp",
+                        animationUrl: "/media/n5/stroke/6c34.gif",
+                        audioUrl: "/media/n5/audio/6c34.mp3"),
+                    CancellationToken.None);
+            id = created.Value!.Id;
+        }
+
+        await using (var seedRevCtx = db.NewContext())
+        {
+            var entity = await seedRevCtx.Kanji.SingleAsync(k => k.Id == id);
+            entity.SetRowVersion(rowVersion);
+            await seedRevCtx.SaveChangesAsync();
+        }
+
+        await using (var pubCtx = db.NewContext())
+        {
+            var svc = new AdminKanjiService(pubCtx, new StubCurrentUser());
+            Assert.True((await svc.SubmitReviewAsync(id, rowVersion, CancellationToken.None)).IsSuccess);
+            Assert.True((await svc.PublishAsync(id, rowVersion, CancellationToken.None)).IsSuccess);
+        }
+
+        // Cố tình chèn 2 bản chụp lỗi: v90 JSON hỏng, v91 thiếu audioUrl (vi phạm FR-005 trên thẻ Published)
+        await using (var badRevCtx = db.NewContext())
+        {
+            badRevCtx.KanjiRevisions.Add(new KanjiRevision(id, 90, "{not-valid-json", null, DateTime.UtcNow));
+            badRevCtx.KanjiRevisions.Add(new KanjiRevision(
+                id,
+                91,
+                $"{{\"id\":{id},\"character\":\"水\",\"jlptLevel\":5,\"version\":91,\"mnemonicImageUrl\":\"/a.webp\",\"strokeOrderAnimationUrl\":\"/a.gif\",\"audioUrl\":null,\"sourceId\":{source.Id},\"readings\":[{{\"type\":\"On\",\"kana\":\"スイ\"}}],\"meanings\":[{{\"language\":\"vi\",\"type\":\"HanViet\",\"text\":\"THỦY\",\"sortOrder\":0}}]}}",
+                null,
+                DateTime.UtcNow));
+            await badRevCtx.SaveChangesAsync();
+        }
+
+        await using (var checkCtx = db.NewContext())
+        {
+            var svc = new AdminKanjiService(checkCtx, new StubCurrentUser());
+
+            Assert.Equal(KanjiError.Invalid, (await svc.RollbackToRevisionAsync(id, 0, rowVersion, null, CancellationToken.None)).Error);
+            Assert.Equal(KanjiError.NotFound, (await svc.RollbackToRevisionAsync(999999, 1, rowVersion, null, CancellationToken.None)).Error);
+            Assert.Equal(KanjiError.PreconditionFailed, (await svc.RollbackToRevisionAsync(id, 90, [9, 9, 9, 9, 9, 9, 9, 9], null, CancellationToken.None)).Error);
+            Assert.Equal(KanjiError.RevisionNotFound, (await svc.RollbackToRevisionAsync(id, 42, rowVersion, null, CancellationToken.None)).Error);
+            Assert.Equal(KanjiError.CorruptRevisionSnapshot, (await svc.RollbackToRevisionAsync(id, 90, rowVersion, null, CancellationToken.None)).Error);
+            Assert.Equal(KanjiError.IncompleteContent, (await svc.RollbackToRevisionAsync(id, 91, rowVersion, null, CancellationToken.None)).Error);
+        }
+
+        // Archive Kanji -> Rollback bị chặn NotEditable
+        await using (var archiveCtx = db.NewContext())
+        {
+            var svc = new AdminKanjiService(archiveCtx, new StubCurrentUser());
+            Assert.True((await svc.ArchiveAsync(id, rowVersion, CancellationToken.None)).IsSuccess);
+            Assert.Equal(KanjiError.NotEditable, (await svc.RollbackToRevisionAsync(id, 91, rowVersion, null, CancellationToken.None)).Error);
+        }
+
+        // Không sinh bản chụp mồ côi nào ngoài 2 bản chụp đã seed ban đầu
+        await using var finalCtx = db.NewContext();
+        Assert.Equal(2, await finalCtx.KanjiRevisions.CountAsync(r => r.KanjiId == id));
+    }
 }

@@ -39,6 +39,17 @@ public sealed class ReturnDraftKanjiRequestValidator : AbstractValidator<ReturnD
     }
 }
 
+public sealed class RollbackKanjiRevisionRequestValidator : AbstractValidator<RollbackKanjiRevisionRequest>
+{
+    public RollbackKanjiRevisionRequestValidator()
+    {
+        RuleFor(x => x.Reason)
+            .Must(r => r!.Trim().Length <= 500)
+            .When(x => !string.IsNullOrWhiteSpace(x.Reason))
+            .WithMessage("Reason cannot exceed 500 characters.");
+    }
+}
+
 public sealed class SaveReadingRequestValidator : AbstractValidator<SaveReadingRequest>
 {
     public SaveReadingRequestValidator()
