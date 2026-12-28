@@ -27,6 +27,11 @@ jobs:
       - name: SDK info
         run: dotnet --info
 
+      - name: Validate Docker Compose configurations
+        run: |
+          docker compose -f docker-compose.yml config --quiet
+          docker compose -f docker-compose.test.yml config --quiet
+
       - name: Restore
         run: dotnet restore Renmei.Backend.slnx
 

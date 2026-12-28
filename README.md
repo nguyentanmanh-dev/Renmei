@@ -28,6 +28,25 @@ Importer (CLI Pipeline: Kiểm tra bản quyền nguồn, đối chiếu Hán Vi
 
 ## 2. Khởi chạy & Kiểm thử nhanh
 
+### 2.1 Khởi chạy trọn bộ API + SQL Server bằng Docker Compose
+
+```powershell
+# (Tùy chọn) Tạo tệp .env từ mẫu để tùy chỉnh mật khẩu SQL Server / khóa ký JWT / tài khoản Admin seed
+Copy-Item .env.example .env
+
+# Dựng image multi-stage .NET 10 (non-root) cho Renmei.WebApi + SQL Server 2022, tự động chạy EF Core Migrations
+docker compose up --build -d
+
+# Kiểm tra trạng thái healthy và endpoint /health (mặc định http://localhost:5000/health)
+docker compose ps
+curl http://localhost:5000/health
+
+# Dừng stack (thêm -v nếu muốn xóa sạch dữ liệu volume SQL Server)
+docker compose down
+```
+
+### 2.2 Biên dịch & Chạy kiểm thử cục bộ trên .NET 10 SDK
+
 ```powershell
 # Khôi phục gói, biên dịch Release (cảnh báo = lỗi) và chạy toàn bộ bộ test
 dotnet restore Renmei.Backend.slnx

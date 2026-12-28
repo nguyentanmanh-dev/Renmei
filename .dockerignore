@@ -1,0 +1,35 @@
+# Version control & IDE metadata
+.git/
+.github/
+.vs/
+.vscode/
+.idea/
+
+# Build & test outputs
+**/bin/
+**/obj/
+**/out/
+**/publish/
+**/artifacts/
+**/TestResults/
+**/logs/
+**/*.trx
+**/*.coverage
+
+# Local secrets & environment files
+.env
+*.env
+.env.*
+!.env.example
+
+# Documentation, local database files & test suites (not needed in API runtime image)
+docs/
+tests/
+data/
+*.mdf
+*.ldf
+*.ndf
+*.user
+*.suo
+docker-compose*.yml
+README.md
