@@ -46,7 +46,9 @@ try
 
     using (var scope = app.Services.CreateScope())
     {
-        if (app.Environment.IsDevelopment())
+        var autoMigrate = app.Configuration.GetValue<bool?>("Database:AutoMigrateOnStartup")
+                          ?? app.Environment.IsDevelopment();
+        if (autoMigrate)
         {
             var db = scope.ServiceProvider.GetRequiredService<Renmei.Infrastructure.Persistence.ApplicationDbContext>();
             await db.Database.MigrateAsync();
