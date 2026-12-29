@@ -143,17 +143,25 @@ public sealed class AdminUserService(
         var nowUtc = _clock.GetUtcNow().UtcDateTime;
         var roleNames = validRoles.Select(r => r.Name).ToList();
 
-        await db.ExecuteInTransactionAsync(async token =>
+        try
         {
-            AddAuditLog(
-                actorId,
-                "UPDATE_USER_ROLES",
-                user.Id,
-                new { previousRoleIds, newRoleIds = distinctRoleIds, roles = roleNames },
-                nowUtc);
+            await db.ExecuteInTransactionAsync(async token =>
+            {
+                AddAuditLog(
+                    actorId,
+                    "UPDATE_USER_ROLES",
+                    user.Id,
+                    new { previousRoleIds, newRoleIds = distinctRoleIds, roles = roleNames },
+                    nowUtc);
 
-            return await db.SaveChangesAsync(token);
-        }, ct);
+                return await db.SaveChangesAsync(token);
+            }, ct);
+        }
+        catch
+        {
+            db.ClearChangeTracker();
+            throw;
+        }
 
         return new(new AdminUserDto(
             user.Id,
@@ -228,26 +236,34 @@ public sealed class AdminUserService(
         var nowUtc = _clock.GetUtcNow().UtcDateTime;
         var auditAction = targetStatus == UserStatus.Locked ? "LOCK_USER" : "UNLOCK_USER";
 
-        await db.ExecuteInTransactionAsync(async token =>
+        try
         {
-            var revokedRefreshTokens = targetStatus == UserStatus.Locked
-                ? await refreshTokenStore.RevokeAllActiveAsync(user.Id, nowUtc, token)
-                : 0;
+            await db.ExecuteInTransactionAsync(async token =>
+            {
+                var revokedRefreshTokens = targetStatus == UserStatus.Locked
+                    ? await refreshTokenStore.RevokeAllActiveAsync(user.Id, nowUtc, token)
+                    : 0;
 
-            AddAuditLog(
-                actorId,
-                auditAction,
-                user.Id,
-                new
-                {
-                    previousStatus = previousStatus.ToString(),
-                    newStatus = targetStatus.ToString(),
-                    revokedRefreshTokens
-                },
-                nowUtc);
+                AddAuditLog(
+                    actorId,
+                    auditAction,
+                    user.Id,
+                    new
+                    {
+                        previousStatus = previousStatus.ToString(),
+                        newStatus = targetStatus.ToString(),
+                        revokedRefreshTokens
+                    },
+                    nowUtc);
 
-            return await db.SaveChangesAsync(token);
-        }, ct);
+                return await db.SaveChangesAsync(token);
+            }, ct);
+        }
+        catch
+        {
+            db.ClearChangeTracker();
+            throw;
+        }
 
         var roleMap = await db.Roles
             .AsNoTracking()
@@ -309,25 +325,33 @@ public sealed class AdminUserService(
             return MapDomainException(ex);
         }
 
-        await db.ExecuteInTransactionAsync(async token =>
+        try
         {
-            var revokedRefreshTokens = await refreshTokenStore.RevokeAllActiveAsync(user.Id, nowUtc, token);
+            await db.ExecuteInTransactionAsync(async token =>
+            {
+                var revokedRefreshTokens = await refreshTokenStore.RevokeAllActiveAsync(user.Id, nowUtc, token);
 
-            AddAuditLog(
-                actorId,
-                "DELETE_USER",
-                user.Id,
-                new
-                {
-                    previousStatus = previousStatus.ToString(),
-                    newStatus = user.Status.ToString(),
-                    deletedAt = user.DeletedAt,
-                    revokedRefreshTokens
-                },
-                nowUtc);
+                AddAuditLog(
+                    actorId,
+                    "DELETE_USER",
+                    user.Id,
+                    new
+                    {
+                        previousStatus = previousStatus.ToString(),
+                        newStatus = user.Status.ToString(),
+                        deletedAt = user.DeletedAt,
+                        revokedRefreshTokens
+                    },
+                    nowUtc);
 
-            return await db.SaveChangesAsync(token);
-        }, ct);
+                return await db.SaveChangesAsync(token);
+            }, ct);
+        }
+        catch
+        {
+            db.ClearChangeTracker();
+            throw;
+        }
 
         var roleMap = await db.Roles
             .AsNoTracking()

@@ -1,7 +1,9 @@
 using System.Reflection;
+using System.Text.RegularExpressions;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Authorization.Infrastructure;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.Mvc.Routing;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Primitives;
 using Renmei.Domain.Users;
@@ -225,6 +227,79 @@ public sealed class EndpointSecurityTests
             Assert.False(action.IsDefined(typeof(HttpPatchAttribute), inherit: true));
             Assert.False(action.IsDefined(typeof(HttpDeleteAttribute), inherit: true));
         }
+    }
+
+    [Fact]
+    [Trait("Requirement", "FR-013")]
+    [Trait("Requirement", "NFR-004")]
+    public void No_controller_across_assembly_or_OpenAPI_spec_defines_PUT_PATCH_DELETE_or_POST_on_AuditLogs()
+    {
+        // 1. Quét toàn bộ Controller trong WebApi assembly (không chỉ AdminAuditLogController) để chắc chắn không có bất kỳ route audit-log ẩn nào nhận PUT/PATCH/DELETE/POST
+        var matchedAuditActions = 0;
+        foreach (var controller in GetAllApiControllers())
+        {
+            var controllerRoute = controller.GetCustomAttribute<RouteAttribute>()?.Template ?? string.Empty;
+            var actions = controller.GetMethods(BindingFlags.Instance | BindingFlags.Public | BindingFlags.DeclaredOnly);
+
+            foreach (var action in actions)
+            {
+                var methodAttrs = action.GetCustomAttributes<HttpMethodAttribute>(inherit: true).ToList();
+                var actionTemplates = methodAttrs.Count == 0
+                    ? [string.Empty]
+                    : methodAttrs.Select(a => a.Template ?? string.Empty).ToList();
+
+                var touchesAuditLogs = controllerRoute.Contains("audit-log", StringComparison.OrdinalIgnoreCase)
+                                       || actionTemplates.Any(t => t.Contains("audit-log", StringComparison.OrdinalIgnoreCase));
+
+                if (!touchesAuditLogs)
+                {
+                    continue;
+                }
+
+                matchedAuditActions++;
+                Assert.NotEmpty(methodAttrs);
+
+                var verbs = methodAttrs
+                    .SelectMany(a => a.HttpMethods)
+                    .Select(v => v.ToUpperInvariant())
+                    .Distinct()
+                    .ToList();
+
+                Assert.Equal(["GET"], verbs);
+                Assert.DoesNotContain("PUT", verbs);
+                Assert.DoesNotContain("PATCH", verbs);
+                Assert.DoesNotContain("DELETE", verbs);
+                Assert.DoesNotContain("POST", verbs);
+            }
+        }
+
+        Assert.Equal(1, matchedAuditActions);
+
+        // 2. Đối chiếu đặc tả OpenAPI (admin.yaml & learner.yaml): chỉ có duy nhất `GET /audit-logs` trên admin.yaml, không có PUT/PATCH/DELETE/POST hay `/audit-logs/{id}`
+        var dir = new DirectoryInfo(AppContext.BaseDirectory);
+        while (dir is not null && !File.Exists(Path.Combine(dir.FullName, "Renmei.Backend.slnx")))
+        {
+            dir = dir.Parent;
+        }
+
+        Assert.NotNull(dir);
+        var adminYaml = File.ReadAllText(Path.Combine(dir.FullName, "docs", "02-design", "openapi", "admin.yaml"));
+        var learnerYaml = File.ReadAllText(Path.Combine(dir.FullName, "docs", "02-design", "openapi", "learner.yaml"));
+
+        Assert.DoesNotContain("audit-log", learnerYaml, StringComparison.OrdinalIgnoreCase);
+        Assert.DoesNotContain("/audit-logs/{", adminYaml, StringComparison.OrdinalIgnoreCase);
+
+        var auditPathBlock = Regex.Match(
+            adminYaml,
+            @"^\s{2}/audit-logs:\r?\n(?<body>(?:\s{4,}.*\r?\n|\s*\r?\n)*)",
+            RegexOptions.Multiline);
+        Assert.True(auditPathBlock.Success, "Không tìm thấy định nghĩa đường dẫn `/audit-logs:` trong docs/02-design/openapi/admin.yaml.");
+
+        var declaredVerbs = Regex.Matches(auditPathBlock.Groups["body"].Value, @"^\s{4}(?<verb>get|post|put|patch|delete|options|head):", RegexOptions.Multiline)
+            .Select(m => m.Groups["verb"].Value)
+            .ToList();
+
+        Assert.Equal(["get"], declaredVerbs);
     }
 
     [Fact]
