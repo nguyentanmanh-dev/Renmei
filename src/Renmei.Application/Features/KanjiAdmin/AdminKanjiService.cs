@@ -167,7 +167,13 @@ public sealed class AdminKanjiService(
         }
         catch (DbUpdateException ex) when (IsUniqueConstraintViolation(ex))
         {
+            db.ClearChangeTracker();
             return new(default, KanjiError.Duplicate, $"Kanji '{normalizedChar}' already exists.");
+        }
+        catch
+        {
+            db.ClearChangeTracker();
+            throw;
         }
 
         return new(await GetDetailAsync(kanji.Id, ct));
@@ -260,13 +266,8 @@ public sealed class AdminKanjiService(
 
         AddAuditLog("UPDATE_KANJI", k.Id, new { k.Character, k.JlptLevel, k.Version, status = k.Status.ToString() }, nowUtc);
 
-        try
+        if (!await TryCommitInTransactionAsync(ct))
         {
-            await db.SaveChangesAsync(ct);
-        }
-        catch (DbUpdateConcurrencyException)
-        {
-            db.ClearChangeTracker();
             return new(default, KanjiError.PreconditionFailed, "Concurrent modification detected.");
         }
 
@@ -299,19 +300,15 @@ public sealed class AdminKanjiService(
         }
         catch (DomainException ex)
         {
+            db.ClearChangeTracker();
             return MapDomainException(ex);
         }
 
         db.MarkAsModified(k);
         AddAuditLog("SUBMIT_REVIEW_KANJI", k.Id, new { k.Character, status = k.Status.ToString() }, nowUtc);
 
-        try
+        if (!await TryCommitInTransactionAsync(ct))
         {
-            await db.SaveChangesAsync(ct);
-        }
-        catch (DbUpdateConcurrencyException)
-        {
-            db.ClearChangeTracker();
             return new(default, KanjiError.PreconditionFailed, "Concurrent modification detected.");
         }
 
@@ -350,6 +347,7 @@ public sealed class AdminKanjiService(
         }
         catch (DomainException ex)
         {
+            db.ClearChangeTracker();
             return MapDomainException(ex);
         }
 
@@ -360,13 +358,8 @@ public sealed class AdminKanjiService(
             new { k.Character, status = k.Status.ToString(), reason = normalizedReason },
             nowUtc);
 
-        try
+        if (!await TryCommitInTransactionAsync(ct))
         {
-            await db.SaveChangesAsync(ct);
-        }
-        catch (DbUpdateConcurrencyException)
-        {
-            db.ClearChangeTracker();
             return new(default, KanjiError.PreconditionFailed, "Concurrent modification detected.");
         }
 
@@ -399,19 +392,15 @@ public sealed class AdminKanjiService(
         }
         catch (DomainException ex)
         {
+            db.ClearChangeTracker();
             return MapDomainException(ex);
         }
 
         db.MarkAsModified(k);
         AddAuditLog("PUBLISH_KANJI", k.Id, new { k.Character, k.Version, status = k.Status.ToString() }, nowUtc);
 
-        try
+        if (!await TryCommitInTransactionAsync(ct))
         {
-            await db.SaveChangesAsync(ct);
-        }
-        catch (DbUpdateConcurrencyException)
-        {
-            db.ClearChangeTracker();
             return new(default, KanjiError.PreconditionFailed, "Concurrent modification detected.");
         }
 
@@ -438,13 +427,8 @@ public sealed class AdminKanjiService(
 
         AddAuditLog("ARCHIVE_KANJI", k.Id, new { k.Character, status = k.Status.ToString() }, nowUtc);
 
-        try
+        if (!await TryCommitInTransactionAsync(ct))
         {
-            await db.SaveChangesAsync(ct);
-        }
-        catch (DbUpdateConcurrencyException)
-        {
-            db.ClearChangeTracker();
             return new(default, KanjiError.PreconditionFailed, "Concurrent modification detected.");
         }
 
@@ -612,17 +596,31 @@ public sealed class AdminKanjiService(
             },
             nowUtc);
 
-        try
+        if (!await TryCommitInTransactionAsync(ct))
         {
-            await db.SaveChangesAsync(ct);
-        }
-        catch (DbUpdateConcurrencyException)
-        {
-            db.ClearChangeTracker();
             return new(default, KanjiError.PreconditionFailed, "Concurrent modification detected.");
         }
 
         return new(await GetDetailAsync(id, ct));
+    }
+
+    private async Task<bool> TryCommitInTransactionAsync(CancellationToken ct)
+    {
+        try
+        {
+            await db.ExecuteInTransactionAsync(token => db.SaveChangesAsync(token), ct);
+            return true;
+        }
+        catch (DbUpdateConcurrencyException)
+        {
+            db.ClearChangeTracker();
+            return false;
+        }
+        catch
+        {
+            db.ClearChangeTracker();
+            throw;
+        }
     }
 
     private void AddAuditLog(string action, int kanjiId, object details, DateTime nowUtc)
