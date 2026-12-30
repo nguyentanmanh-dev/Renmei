@@ -23,6 +23,20 @@ public sealed class AdminKanjiManagementState(IAdminKanjiClient kanjiClient)
 
     public bool IsRollingBack { get; private set; }
 
+    public AdminKanjiEditFormDraft? EditDraft { get; private set; }
+
+    public bool IsLoadingEditor { get; private set; }
+
+    public bool IsSavingKanji { get; private set; }
+
+    public bool IsTransitioningStatus { get; private set; }
+
+    public bool ShowReturnDraftDialog { get; private set; }
+
+    public string ReturnDraftReason { get; set; } = string.Empty;
+
+    public bool ShowArchiveConfirmation { get; private set; }
+
     public string? SuccessMessage { get; private set; }
 
     public int Page { get; private set; } = 1;
@@ -195,6 +209,7 @@ public sealed class AdminKanjiManagementState(IAdminKanjiClient kanjiClient)
     {
         ArgumentNullException.ThrowIfNull(kanji);
 
+        CloseEditForm();
         SelectedKanji = kanji;
         SelectedKanjiETag = null;
         PendingRollbackRevision = null;
@@ -329,6 +344,397 @@ public sealed class AdminKanjiManagementState(IAdminKanjiClient kanjiClient)
         }
     }
 
+    public void OpenCreateForm()
+    {
+        CloseRevisions();
+        ResetWorkflowDialogs();
+        ClearAlerts();
+        EditDraft = AdminKanjiEditFormDraft.CreateNewDraft();
+    }
+
+    public Task OpenEditFormAsync(AdminKanjiSummaryItemDto kanji, CancellationToken ct = default)
+    {
+        ArgumentNullException.ThrowIfNull(kanji);
+        return OpenEditFormAsync(kanji.Id, ct);
+    }
+
+    public async Task OpenEditFormAsync(int kanjiId, CancellationToken ct = default)
+    {
+        if (kanjiId <= 0)
+        {
+            SetError("invalid-kanji-id", "Mã Kanji không hợp lệ.");
+            return;
+        }
+
+        CloseRevisions();
+        ResetWorkflowDialogs();
+        ClearAlerts();
+        EditDraft = null;
+        IsLoadingEditor = true;
+
+        try
+        {
+            var res = await kanjiClient.GetKanjiDetailAsync(kanjiId, ct);
+            if (!res.IsSuccess || res.Value is null)
+            {
+                SetError(res.ErrorCode, res.ErrorMessage ?? "Không thể tải chi tiết Kanji để biên tập.");
+                return;
+            }
+
+            EditDraft = AdminKanjiEditFormDraft.FromDetail(res.Value.Detail, res.Value.ETag);
+            ReplaceItemInList(res.Value.Detail.ToSummaryItem());
+        }
+        finally
+        {
+            IsLoadingEditor = false;
+        }
+    }
+
+    public Task ReloadCurrentEditFormAsync(CancellationToken ct = default)
+        => EditDraft?.Id is { } id
+            ? OpenEditFormAsync(id, ct)
+            : Task.CompletedTask;
+
+    public void CloseEditForm()
+    {
+        EditDraft = null;
+        ResetWorkflowDialogs();
+    }
+
+    public async Task SaveEditFormAsync(CancellationToken ct = default)
+    {
+        if (EditDraft is not { } draft || IsSavingKanji || IsTransitioningStatus)
+        {
+            return;
+        }
+
+        ClearAlerts();
+
+        if (!draft.TryValidateForSave(out var errorCode, out var errorMessage))
+        {
+            SetError(errorCode, errorMessage!);
+            return;
+        }
+
+        if (!draft.IsCreateMode && string.IsNullOrWhiteSpace(draft.ETag))
+        {
+            SetError("precondition-required", "Thiếu ETag đồng thời (If-Match). Vui lòng tải lại biểu mẫu Kanji.");
+            return;
+        }
+
+        IsSavingKanji = true;
+        try
+        {
+            var request = draft.ToApiSaveRequest();
+
+            if (draft.IsCreateMode)
+            {
+                var createRes = await kanjiClient.CreateKanjiAsync(request, ct);
+                if (!createRes.IsSuccess || createRes.Value is null)
+                {
+                    SetError(createRes.ErrorCode, createRes.ErrorMessage ?? "Không thể tạo chữ Kanji nháp mới.");
+                    return;
+                }
+
+                ResetWorkflowDialogs();
+                draft.ApplySavedDetail(createRes.Value.Detail, createRes.Value.ETag);
+                PrependOrReplaceItemInList(createRes.Value.Detail.ToSummaryItem());
+                SuccessMessage =
+                    $"Đã tạo mới chữ Kanji {createRes.Value.Detail.Character} ở trạng thái {createRes.Value.Detail.Status} ({draft.VersionLabel}).";
+                return;
+            }
+
+            var priorVersion = draft.Version;
+            var wasPublished = draft.IsPublished;
+
+            var updateRes = await kanjiClient.UpdateKanjiAsync(draft.Id!.Value, draft.ETag, request, ct);
+            if (!updateRes.IsSuccess || updateRes.Value is null)
+            {
+                SetError(updateRes.ErrorCode, updateRes.ErrorMessage ?? "Không thể lưu cập nhật nội dung Kanji.");
+                return;
+            }
+
+            ResetWorkflowDialogs();
+            draft.ApplySavedDetail(updateRes.Value.Detail, updateRes.Value.ETag);
+            ReplaceItemInList(updateRes.Value.Detail.ToSummaryItem());
+
+            SuccessMessage = wasPublished && updateRes.Value.Detail.Version > priorVersion
+                ? $"Đã lưu cập nhật chữ {updateRes.Value.Detail.Character} (đang Published: tự lưu bản chụp v{priorVersion} vào KanjiRevisions và nâng lên {draft.VersionLabel})."
+                : $"Đã lưu cập nhật nội dung chữ {updateRes.Value.Detail.Character} ({updateRes.Value.Detail.Status}, {draft.VersionLabel}).";
+        }
+        finally
+        {
+            IsSavingKanji = false;
+        }
+    }
+
+    public async Task SubmitForReviewAsync(CancellationToken ct = default)
+    {
+        if (EditDraft is not { } draft || IsSavingKanji || IsTransitioningStatus)
+        {
+            return;
+        }
+
+        ClearAlerts();
+
+        if (draft.IsCreateMode || !draft.Id.HasValue)
+        {
+            SetError("kanji-not-created", "Vui lòng lưu bản nháp Kanji mới trước khi gửi duyệt.");
+            return;
+        }
+
+        if (!draft.IsDraft)
+        {
+            SetError(
+                "kanji-invalid-status-transition",
+                $"Chỉ chữ Kanji ở trạng thái Draft mới có thể gửi duyệt sang InReview (hiện tại: {draft.Status}).");
+            return;
+        }
+
+        if (!draft.IsReadyForReview)
+        {
+            var missing = string.Join(", ", draft.GetMissingReviewItemsVi());
+            SetError(
+                "kanji-incomplete-content",
+                $"Chưa đủ nội dung tối thiểu để gửi duyệt sang InReview (đang thiếu: {missing}).");
+            return;
+        }
+
+        if (string.IsNullOrWhiteSpace(draft.ETag))
+        {
+            SetError("precondition-required", "Thiếu ETag đồng thời (If-Match). Vui lòng tải lại biểu mẫu Kanji.");
+            return;
+        }
+
+        IsTransitioningStatus = true;
+        try
+        {
+            if (!await FlushPendingEditsBeforeTransitionAsync(draft, ct))
+            {
+                return;
+            }
+
+            var res = await kanjiClient.SubmitReviewAsync(draft.Id.Value, draft.ETag, ct);
+            if (!res.IsSuccess || res.Value is null)
+            {
+                SetError(res.ErrorCode, res.ErrorMessage ?? "Không thể chuyển chữ Kanji sang trạng thái InReview.");
+                return;
+            }
+
+            ResetWorkflowDialogs();
+            draft.ApplySavedDetail(res.Value.Detail, res.Value.ETag);
+            ReplaceItemInList(res.Value.Detail.ToSummaryItem());
+            SuccessMessage = $"Đã chuyển trạng thái chữ {res.Value.Detail.Character} từ Draft sang InReview (Chờ duyệt).";
+        }
+        finally
+        {
+            IsTransitioningStatus = false;
+        }
+    }
+
+    public void OpenReturnToDraftDialog()
+    {
+        ClearAlerts();
+
+        if (EditDraft is not { } draft || draft.IsCreateMode)
+        {
+            return;
+        }
+
+        if (!draft.IsInReview)
+        {
+            SetError(
+                "kanji-invalid-status-transition",
+                $"Chỉ chữ Kanji ở trạng thái InReview mới có thể trả về Draft (hiện tại: {draft.Status}).");
+            return;
+        }
+
+        ShowArchiveConfirmation = false;
+        ShowReturnDraftDialog = true;
+        ReturnDraftReason = string.Empty;
+    }
+
+    public void CancelReturnToDraftDialog()
+    {
+        ShowReturnDraftDialog = false;
+        ReturnDraftReason = string.Empty;
+    }
+
+    public async Task ConfirmReturnToDraftAsync(CancellationToken ct = default)
+    {
+        if (EditDraft is not { Id: { } kanjiId } draft || IsSavingKanji || IsTransitioningStatus)
+        {
+            return;
+        }
+
+        ClearAlerts();
+
+        if (!draft.IsInReview)
+        {
+            SetError(
+                "kanji-invalid-status-transition",
+                $"Chỉ chữ Kanji ở trạng thái InReview mới có thể trả về Draft (hiện tại: {draft.Status}).");
+            return;
+        }
+
+        if (!string.IsNullOrWhiteSpace(ReturnDraftReason) && ReturnDraftReason.Trim().Length > 500)
+        {
+            SetError("invalid-return-draft-reason", "Lý do trả về bản nháp không được vượt quá 500 ký tự.");
+            return;
+        }
+
+        if (string.IsNullOrWhiteSpace(draft.ETag))
+        {
+            SetError("precondition-required", "Thiếu ETag đồng thời (If-Match). Vui lòng tải lại biểu mẫu Kanji.");
+            return;
+        }
+
+        IsTransitioningStatus = true;
+        try
+        {
+            var res = await kanjiClient.ReturnToDraftAsync(kanjiId, draft.ETag, ReturnDraftReason, ct);
+            if (!res.IsSuccess || res.Value is null)
+            {
+                SetError(res.ErrorCode, res.ErrorMessage ?? "Không thể trả chữ Kanji về trạng thái Draft.");
+                return;
+            }
+
+            ResetWorkflowDialogs();
+            draft.ApplySavedDetail(res.Value.Detail, res.Value.ETag);
+            ReplaceItemInList(res.Value.Detail.ToSummaryItem());
+            SuccessMessage = $"Đã trả chữ {res.Value.Detail.Character} từ InReview về trạng thái Draft (Bản nháp).";
+        }
+        finally
+        {
+            IsTransitioningStatus = false;
+        }
+    }
+
+    public async Task PublishCurrentKanjiAsync(CancellationToken ct = default)
+    {
+        if (EditDraft is not { } draft || IsSavingKanji || IsTransitioningStatus)
+        {
+            return;
+        }
+
+        ClearAlerts();
+
+        if (draft.IsCreateMode || !draft.Id.HasValue)
+        {
+            SetError("kanji-not-created", "Vui lòng lưu bản nháp Kanji mới và gửi duyệt trước khi xuất bản.");
+            return;
+        }
+
+        if (!draft.IsInReview)
+        {
+            SetError(
+                "kanji-invalid-status-transition",
+                $"Chỉ chữ Kanji ở trạng thái InReview mới có thể chuyển sang Published (hiện tại: {draft.Status}).");
+            return;
+        }
+
+        if (!draft.IsReadyForPublish)
+        {
+            var missing = string.Join(", ", draft.GetMissingPublishItemsVi());
+            SetError(
+                "kanji-incomplete-content",
+                $"Chưa đủ điều kiện xuất bản theo FR-005 AC-01 (đang thiếu: {missing}). Chữ thiếu media phải giữ ở Draft hoặc InReview.");
+            return;
+        }
+
+        if (string.IsNullOrWhiteSpace(draft.ETag))
+        {
+            SetError("precondition-required", "Thiếu ETag đồng thời (If-Match). Vui lòng tải lại biểu mẫu Kanji.");
+            return;
+        }
+
+        IsTransitioningStatus = true;
+        try
+        {
+            if (!await FlushPendingEditsBeforeTransitionAsync(draft, ct))
+            {
+                return;
+            }
+
+            var res = await kanjiClient.PublishKanjiAsync(draft.Id.Value, draft.ETag, ct);
+            if (!res.IsSuccess || res.Value is null)
+            {
+                SetError(res.ErrorCode, res.ErrorMessage ?? "Không thể xuất bản chữ Kanji sang Published.");
+                return;
+            }
+
+            ResetWorkflowDialogs();
+            draft.ApplySavedDetail(res.Value.Detail, res.Value.ETag);
+            ReplaceItemInList(res.Value.Detail.ToSummaryItem());
+            SuccessMessage =
+                $"Đã xuất bản chữ {res.Value.Detail.Character} sang trạng thái Published ({draft.VersionLabel}) — sẵn sàng mở khóa cho người học.";
+        }
+        finally
+        {
+            IsTransitioningStatus = false;
+        }
+    }
+
+    public void OpenArchiveConfirmation()
+    {
+        ClearAlerts();
+
+        if (EditDraft is not { } draft || draft.IsCreateMode || draft.IsArchived)
+        {
+            return;
+        }
+
+        ShowReturnDraftDialog = false;
+        ReturnDraftReason = string.Empty;
+        ShowArchiveConfirmation = true;
+    }
+
+    public void CancelArchiveConfirmation()
+    {
+        ShowArchiveConfirmation = false;
+    }
+
+    public async Task ConfirmArchiveAsync(CancellationToken ct = default)
+    {
+        if (EditDraft is not { Id: { } kanjiId } draft || IsSavingKanji || IsTransitioningStatus)
+        {
+            return;
+        }
+
+        ClearAlerts();
+
+        if (draft.IsArchived)
+        {
+            return;
+        }
+
+        if (string.IsNullOrWhiteSpace(draft.ETag))
+        {
+            SetError("precondition-required", "Thiếu ETag đồng thời (If-Match). Vui lòng tải lại biểu mẫu Kanji.");
+            return;
+        }
+
+        IsTransitioningStatus = true;
+        try
+        {
+            var res = await kanjiClient.ArchiveKanjiAsync(kanjiId, draft.ETag, ct);
+            if (!res.IsSuccess || res.Value is null)
+            {
+                SetError(res.ErrorCode, res.ErrorMessage ?? "Không thể lưu trữ chữ Kanji.");
+                return;
+            }
+
+            ResetWorkflowDialogs();
+            draft.ApplySavedDetail(res.Value.Detail, res.Value.ETag);
+            ReplaceItemInList(res.Value.Detail.ToSummaryItem());
+            SuccessMessage = $"Đã chuyển chữ {res.Value.Detail.Character} sang trạng thái Archived (Lưu trữ).";
+        }
+        finally
+        {
+            IsTransitioningStatus = false;
+        }
+    }
+
     public void ClearAlerts()
     {
         ClearError();
@@ -341,11 +747,59 @@ public sealed class AdminKanjiManagementState(IAdminKanjiClient kanjiClient)
         ErrorCode = null;
     }
 
+    private async Task<bool> FlushPendingEditsBeforeTransitionAsync(
+        AdminKanjiEditFormDraft draft,
+        CancellationToken ct)
+    {
+        if (!draft.HasUnsavedChanges)
+        {
+            return true;
+        }
+
+        if (!draft.TryValidateForSave(out var errorCode, out var errorMessage))
+        {
+            SetError(errorCode, errorMessage!);
+            return false;
+        }
+
+        var saveRes = await kanjiClient.UpdateKanjiAsync(draft.Id!.Value, draft.ETag, draft.ToApiSaveRequest(), ct);
+        if (!saveRes.IsSuccess || saveRes.Value is null)
+        {
+            SetError(saveRes.ErrorCode, saveRes.ErrorMessage ?? "Không thể lưu các thay đổi chưa lưu trước khi chuyển trạng thái.");
+            return false;
+        }
+
+        draft.ApplySavedDetail(saveRes.Value.Detail, saveRes.Value.ETag);
+        ReplaceItemInList(saveRes.Value.Detail.ToSummaryItem());
+        return true;
+    }
+
+    private void ResetWorkflowDialogs()
+    {
+        ShowReturnDraftDialog = false;
+        ReturnDraftReason = string.Empty;
+        ShowArchiveConfirmation = false;
+    }
+
     private void SetError(string? code, string message)
     {
         ErrorCode = code;
         ErrorMessage = message;
         SuccessMessage = null;
+    }
+
+    private void PrependOrReplaceItemInList(AdminKanjiSummaryItemDto item)
+    {
+        var idx = _items.FindIndex(k => k.Id == item.Id);
+        if (idx >= 0)
+        {
+            _items[idx] = item;
+            return;
+        }
+
+        _items.Insert(0, item);
+        TotalItems++;
+        TotalPages = PageSize <= 0 ? 1 : Math.Max(1, (int)Math.Ceiling(TotalItems / (double)PageSize));
     }
 
     private void ReplaceItemInList(AdminKanjiSummaryItemDto updated)
