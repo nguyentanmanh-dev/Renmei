@@ -43,6 +43,12 @@ public sealed class AdminKanjiClientAndStateTests
     private sealed class FakeAdminKanjiClient : IAdminKanjiClient
     {
         public List<AdminKanjiQuery> Queries { get; } = [];
+        public List<ApiSaveKanjiRequest> Creates { get; } = [];
+        public List<(int KanjiId, string ETag, ApiSaveKanjiRequest Request)> Updates { get; } = [];
+        public List<(int KanjiId, string ETag)> SubmitReviews { get; } = [];
+        public List<(int KanjiId, string ETag, string? Reason)> ReturnDrafts { get; } = [];
+        public List<(int KanjiId, string ETag)> Publishes { get; } = [];
+        public List<(int KanjiId, string ETag)> Archives { get; } = [];
         public List<(int KanjiId, int Version, string ETag, string? Reason)> Rollbacks { get; } = [];
 
         public AdminKanjiQuery? LastQuery => Queries.Count == 0 ? null : Queries[^1];
@@ -52,8 +58,32 @@ public sealed class AdminKanjiClientAndStateTests
                 new AdminPagedKanjiDto([], q.Page, q.PageSize, 0, 0));
 
         public Func<int, AdminKanjiOperationResult<AdminKanjiDetailWithETagDto>> OnGetDetail { get; set; } =
-            id => AdminKanjiOperationResult<AdminKanjiDetailWithETagDto>.Fail(
+            _ => AdminKanjiOperationResult<AdminKanjiDetailWithETagDto>.Fail(
                 AdminKanjiOperationError.NotFound, "Not found", "kanji-not-found");
+
+        public Func<ApiSaveKanjiRequest, AdminKanjiOperationResult<AdminKanjiDetailWithETagDto>> OnCreate { get; set; } =
+            _ => AdminKanjiOperationResult<AdminKanjiDetailWithETagDto>.Fail(
+                AdminKanjiOperationError.ApiUnavailable, "Not configured", "not-configured");
+
+        public Func<int, string, ApiSaveKanjiRequest, AdminKanjiOperationResult<AdminKanjiDetailWithETagDto>> OnUpdate { get; set; } =
+            (_, _, _) => AdminKanjiOperationResult<AdminKanjiDetailWithETagDto>.Fail(
+                AdminKanjiOperationError.ApiUnavailable, "Not configured", "not-configured");
+
+        public Func<int, string, AdminKanjiOperationResult<AdminKanjiDetailWithETagDto>> OnSubmitReview { get; set; } =
+            (_, _) => AdminKanjiOperationResult<AdminKanjiDetailWithETagDto>.Fail(
+                AdminKanjiOperationError.ApiUnavailable, "Not configured", "not-configured");
+
+        public Func<int, string, string?, AdminKanjiOperationResult<AdminKanjiDetailWithETagDto>> OnReturnDraft { get; set; } =
+            (_, _, _) => AdminKanjiOperationResult<AdminKanjiDetailWithETagDto>.Fail(
+                AdminKanjiOperationError.ApiUnavailable, "Not configured", "not-configured");
+
+        public Func<int, string, AdminKanjiOperationResult<AdminKanjiDetailWithETagDto>> OnPublish { get; set; } =
+            (_, _) => AdminKanjiOperationResult<AdminKanjiDetailWithETagDto>.Fail(
+                AdminKanjiOperationError.ApiUnavailable, "Not configured", "not-configured");
+
+        public Func<int, string, AdminKanjiOperationResult<AdminKanjiDetailWithETagDto>> OnArchive { get; set; } =
+            (_, _) => AdminKanjiOperationResult<AdminKanjiDetailWithETagDto>.Fail(
+                AdminKanjiOperationError.ApiUnavailable, "Not configured", "not-configured");
 
         public Func<int, AdminKanjiOperationResult<IReadOnlyList<AdminKanjiRevisionItemDto>>> OnListRevisions { get; set; } =
             _ => AdminKanjiOperationResult<IReadOnlyList<AdminKanjiRevisionItemDto>>.Success([]);
@@ -74,6 +104,61 @@ public sealed class AdminKanjiClientAndStateTests
             int id,
             CancellationToken ct = default)
             => Task.FromResult(OnGetDetail(id));
+
+        public Task<AdminKanjiOperationResult<AdminKanjiDetailWithETagDto>> CreateKanjiAsync(
+            ApiSaveKanjiRequest request,
+            CancellationToken ct = default)
+        {
+            Creates.Add(request);
+            return Task.FromResult(OnCreate(request));
+        }
+
+        public Task<AdminKanjiOperationResult<AdminKanjiDetailWithETagDto>> UpdateKanjiAsync(
+            int id,
+            string eTag,
+            ApiSaveKanjiRequest request,
+            CancellationToken ct = default)
+        {
+            Updates.Add((id, eTag, request));
+            return Task.FromResult(OnUpdate(id, eTag, request));
+        }
+
+        public Task<AdminKanjiOperationResult<AdminKanjiDetailWithETagDto>> SubmitReviewAsync(
+            int id,
+            string eTag,
+            CancellationToken ct = default)
+        {
+            SubmitReviews.Add((id, eTag));
+            return Task.FromResult(OnSubmitReview(id, eTag));
+        }
+
+        public Task<AdminKanjiOperationResult<AdminKanjiDetailWithETagDto>> ReturnToDraftAsync(
+            int id,
+            string eTag,
+            string? reason = null,
+            CancellationToken ct = default)
+        {
+            ReturnDrafts.Add((id, eTag, reason));
+            return Task.FromResult(OnReturnDraft(id, eTag, reason));
+        }
+
+        public Task<AdminKanjiOperationResult<AdminKanjiDetailWithETagDto>> PublishKanjiAsync(
+            int id,
+            string eTag,
+            CancellationToken ct = default)
+        {
+            Publishes.Add((id, eTag));
+            return Task.FromResult(OnPublish(id, eTag));
+        }
+
+        public Task<AdminKanjiOperationResult<AdminKanjiDetailWithETagDto>> ArchiveKanjiAsync(
+            int id,
+            string eTag,
+            CancellationToken ct = default)
+        {
+            Archives.Add((id, eTag));
+            return Task.FromResult(OnArchive(id, eTag));
+        }
 
         public Task<AdminKanjiOperationResult<IReadOnlyList<AdminKanjiRevisionItemDto>>> ListRevisionsAsync(
             int id,
@@ -218,9 +303,15 @@ public sealed class AdminKanjiClientAndStateTests
     [Trait("Requirement", "FR-010")]
     [Trait("Requirement", "NFR-002")]
     [InlineData(HttpStatusCode.BadRequest, "validation-error", AdminKanjiOperationError.ValidationFailed)]
+    [InlineData(HttpStatusCode.BadRequest, "kanji-incomplete-content", AdminKanjiOperationError.IncompleteContent)]
     [InlineData(HttpStatusCode.Unauthorized, null, AdminKanjiOperationError.Unauthorized)]
     [InlineData(HttpStatusCode.Forbidden, null, AdminKanjiOperationError.Forbidden)]
     [InlineData(HttpStatusCode.NotFound, "kanji-not-found", AdminKanjiOperationError.NotFound)]
+    [InlineData(HttpStatusCode.Conflict, "kanji-duplicate", AdminKanjiOperationError.Duplicate)]
+    [InlineData(HttpStatusCode.Conflict, "kanji-not-editable", AdminKanjiOperationError.NotEditable)]
+    [InlineData(HttpStatusCode.Conflict, "kanji-invalid-status-transition", AdminKanjiOperationError.InvalidStatusTransition)]
+    [InlineData(HttpStatusCode.PreconditionFailed, "precondition-failed", AdminKanjiOperationError.PreconditionFailed)]
+    [InlineData(HttpStatusCode.PreconditionRequired, "precondition-required", AdminKanjiOperationError.PreconditionRequired)]
     [InlineData(HttpStatusCode.InternalServerError, "server-error", AdminKanjiOperationError.ApiUnavailable)]
     public async Task AdminKanjiClient_maps_RFC7807_ProblemDetails_errors_accurately(
         HttpStatusCode statusCode,
@@ -430,5 +521,336 @@ public sealed class AdminKanjiClientAndStateTests
         Assert.Equal([2, 1], state.Revisions.Select(r => r.Version));
         Assert.Contains("v3", state.SuccessMessage, StringComparison.Ordinal);
         Assert.Single(fakeClient.Rollbacks);
+    }
+
+    [Fact]
+    [Trait("Requirement", "FR-010")]
+    [Trait("Requirement", "FR-005")]
+    public async Task AdminKanjiClient_Create_Update_and_Workflow_endpoints_send_expected_payloads_and_IfMatch_ETags()
+    {
+        var nowUtc = new DateTime(2026, 12, 30, 10, 0, 0, DateTimeKind.Utc);
+        var baseDetail = new AdminKanjiDetailDto(
+            Id: 205,
+            Character: "月",
+            JlptLevel: 5,
+            Status: "Draft",
+            Version: 1,
+            StrokeCount: 4,
+            Radical: "月",
+            MnemonicVi: "Mặt trăng khuyết",
+            MnemonicImageUrl: "/media/tsuki.webp",
+            StrokeOrderAnimationUrl: "/media/tsuki.gif",
+            AudioUrl: "/media/tsuki.mp3",
+            SourceId: 1,
+            CreatedBy: null,
+            CreatedAt: nowUtc,
+            UpdatedAt: nowUtc,
+            PublishedAt: null,
+            Readings: [new AdminKanjiReadingDto("On", "ゲツ", "getsu"), new AdminKanjiReadingDto("Kun", "つき", "tsuki")],
+            Meanings: [new AdminKanjiMeaningDto("vi", "HanViet", "NGUYỆT"), new AdminKanjiMeaningDto("vi", "Meaning", "Mặt trăng, tháng")],
+            ExampleWords: [new AdminKanjiExampleWordDto("月曜日", "げつようび", "Thứ Hai", "月曜日に会いましょう。")]);
+
+        var handler = new RecordingHttpHandler(req =>
+        {
+            var path = req.RequestUri!.AbsolutePath;
+            (AdminKanjiDetailDto dto, string etag, HttpStatusCode code) reply = (req.Method.Method, path) switch
+            {
+                ("POST", "/api/v1/admin/kanji") => (baseDetail, "\"ETAG-1\"", HttpStatusCode.Created),
+                ("PUT", "/api/v1/admin/kanji/205") => (baseDetail with { MnemonicVi = "Mặt trăng tròn sáng" }, "\"ETAG-2\"", HttpStatusCode.OK),
+                ("POST", "/api/v1/admin/kanji/205/submit-review") => (baseDetail with { Status = "InReview" }, "\"ETAG-3\"", HttpStatusCode.OK),
+                ("POST", "/api/v1/admin/kanji/205/return-draft") => (baseDetail with { Status = "Draft" }, "\"ETAG-4\"", HttpStatusCode.OK),
+                ("POST", "/api/v1/admin/kanji/205/publish") => (baseDetail with { Status = "Published", PublishedAt = nowUtc }, "\"ETAG-5\"", HttpStatusCode.OK),
+                ("POST", "/api/v1/admin/kanji/205/archive") => (baseDetail with { Status = "Archived" }, "\"ETAG-6\"", HttpStatusCode.OK),
+                _ => throw new InvalidOperationException($"Unexpected HTTP call {req.Method} {path}")
+            };
+
+            var resp = JsonResponse(reply.code, reply.dto);
+            resp.Headers.TryAddWithoutValidation("ETag", reply.etag);
+            return resp;
+        });
+
+        var sut = new AdminKanjiClient(new SingleClientFactory(handler), NullLogger<AdminKanjiClient>.Instance);
+
+        var saveReq = new ApiSaveKanjiRequest(
+            Character: "月",
+            JlptLevel: 5,
+            StrokeCount: 4,
+            Radical: "月",
+            MnemonicVi: "Mặt trăng khuyết",
+            MnemonicImageUrl: "/media/tsuki.webp",
+            StrokeOrderAnimationUrl: "/media/tsuki.gif",
+            AudioUrl: "/media/tsuki.mp3",
+            SourceId: null,
+            Readings: [new ApiSaveReadingRequest("On", "ゲツ", "getsu"), new ApiSaveReadingRequest("Kun", "つき", "tsuki")],
+            Meanings: [new ApiSaveMeaningRequest("vi", "HanViet", "NGUYỆT", 0), new ApiSaveMeaningRequest("vi", "Meaning", "Mặt trăng, tháng", 1)],
+            ExampleWords: [new ApiSaveExampleWordRequest("月曜日", "げつようび", "Thứ Hai", "月曜日に会いましょう。")]);
+
+        // 1. Create (POST, không có If-Match)
+        var createRes = await sut.CreateKanjiAsync(saveReq);
+        Assert.True(createRes.IsSuccess);
+        Assert.Equal("\"ETAG-1\"", createRes.Value!.ETag);
+        Assert.Null(handler.Requests[0].IfMatch);
+        var sentCreate = JsonSerializer.Deserialize<ApiSaveKanjiRequest>(handler.Requests[0].Body!, JsonOptions);
+        Assert.Equal(2, sentCreate!.Readings.Count);
+        Assert.Equal(1, sentCreate.Meanings[1].SortOrder);
+        Assert.Single(sentCreate.ExampleWords);
+
+        // 2. Update (PUT + If-Match)
+        var updateRes = await sut.UpdateKanjiAsync(205, "\"ETAG-1\"", saveReq with { MnemonicVi = "Mặt trăng tròn sáng" });
+        Assert.True(updateRes.IsSuccess);
+        Assert.Equal("\"ETAG-2\"", updateRes.Value!.ETag);
+        Assert.Equal("\"ETAG-1\"", handler.Requests[1].IfMatch);
+
+        // 3. SubmitReview (POST + If-Match)
+        var submitRes = await sut.SubmitReviewAsync(205, "\"ETAG-2\"");
+        Assert.True(submitRes.IsSuccess);
+        Assert.Equal("InReview", submitRes.Value!.Detail.Status);
+        Assert.Equal("\"ETAG-2\"", handler.Requests[2].IfMatch);
+
+        // 4. ReturnToDraft (POST + If-Match + reason)
+        var returnRes = await sut.ReturnToDraftAsync(205, "\"ETAG-3\"", "  Bổ sung thêm câu ví dụ  ");
+        Assert.True(returnRes.IsSuccess);
+        Assert.Equal("Draft", returnRes.Value!.Detail.Status);
+        Assert.Equal("\"ETAG-3\"", handler.Requests[3].IfMatch);
+        var sentReason = JsonSerializer.Deserialize<ApiReturnDraftKanjiRequest>(handler.Requests[3].Body!, JsonOptions);
+        Assert.Equal("Bổ sung thêm câu ví dụ", sentReason!.Reason);
+
+        // 5. Publish (POST + If-Match)
+        var publishRes = await sut.PublishKanjiAsync(205, "\"ETAG-4\"");
+        Assert.True(publishRes.IsSuccess);
+        Assert.Equal("Published", publishRes.Value!.Detail.Status);
+        Assert.Equal("\"ETAG-4\"", handler.Requests[4].IfMatch);
+
+        // 6. Archive (POST + If-Match)
+        var archiveRes = await sut.ArchiveKanjiAsync(205, "\"ETAG-5\"");
+        Assert.True(archiveRes.IsSuccess);
+        Assert.Equal("Archived", archiveRes.Value!.Detail.Status);
+        Assert.Equal("\"ETAG-5\"", handler.Requests[5].IfMatch);
+
+        // 7. Chặn sớm ở client khi thiếu ETag hoặc lý do vượt 500 ký tự (không gọi HTTP)
+        var countBefore = handler.Requests.Count;
+        var missingETag = await sut.UpdateKanjiAsync(205, "   ", saveReq);
+        Assert.False(missingETag.IsSuccess);
+        Assert.Equal(AdminKanjiOperationError.PreconditionRequired, missingETag.Error);
+
+        var longReason = await sut.ReturnToDraftAsync(205, "\"ETAG-5\"", new string('a', 501));
+        Assert.False(longReason.IsSuccess);
+        Assert.Equal("invalid-return-draft-reason", longReason.ErrorCode);
+        Assert.Equal(countBefore, handler.Requests.Count);
+    }
+
+    [Fact]
+    [Trait("Requirement", "FR-010")]
+    [Trait("Requirement", "FR-005")]
+    public void AdminKanjiEditFormDraft_validates_kana_readings_meanings_examples_media_urls_and_published_invariants()
+    {
+        var draft = AdminKanjiEditFormDraft.CreateNewDraft();
+        draft.Character = "日本";
+        Assert.False(draft.TryValidateForSave(out var code, out _));
+        Assert.Equal("invalid-kanji-character", code);
+
+        draft.Character = "火";
+        draft.MnemonicImageUrl = "http://insecure.example.com/hi.webp";
+        Assert.False(draft.TryValidateForSave(out code, out _));
+        Assert.Equal("invalid-media-url", code);
+
+        draft.MnemonicImageUrl = "/media/hi.webp";
+        draft.AddReading("On", "ka-latin", "ka");
+        Assert.False(draft.TryValidateForSave(out code, out _));
+        Assert.Equal("invalid-reading-kana", code);
+
+        draft.Readings[0].Kana = "カ";
+        draft.AddReading("Kun", "ひ.び", "hi");
+        draft.AddMeaning("HanViet", "vi", "   ");
+        Assert.False(draft.TryValidateForSave(out code, out _));
+        Assert.Equal("invalid-meaning-text", code);
+
+        draft.Meanings[0].Text = "HỎA";
+        draft.AddMeaning("Meaning", "vi", "Lửa");
+        draft.AddExampleWord("火曜日", "かようび", "");
+        Assert.False(draft.TryValidateForSave(out code, out _));
+        Assert.Equal("invalid-example-meaning", code);
+
+        draft.ExampleWords[0].MeaningVi = "Thứ Ba";
+        Assert.True(draft.TryValidateForSave(out code, out _));
+        Assert.Null(code);
+        Assert.True(draft.IsReadyForReview);
+        Assert.False(draft.IsReadyForPublish);
+        Assert.Equal(["GIF nét viết", "Âm thanh"], draft.GetMissingPublishItemsVi());
+
+        var payload = draft.ToApiSaveRequest();
+        Assert.Equal([0, 1], payload.Meanings.Select(m => m.SortOrder));
+
+        // Khi chữ đã ở trạng thái Published: xóa bất kỳ media nào đều bị chặn ngay trước khi gửi PUT
+        var nowUtc = new DateTime(2026, 12, 30, 11, 0, 0, DateTimeKind.Utc);
+        var publishedDetail = new AdminKanjiDetailDto(
+            88, "火", 5, "Published", 2, 4, "火", "Ngọn lửa", "/hi.webp", "/hi.gif", "/hi.mp3", 1,
+            null, nowUtc, nowUtc, nowUtc,
+            [new AdminKanjiReadingDto("On", "カ", "ka")],
+            [new AdminKanjiMeaningDto("vi", "HanViet", "HỎA")],
+            [new AdminKanjiExampleWordDto("火曜日", "かようび", "Thứ Ba", null)]);
+
+        var publishedDraft = AdminKanjiEditFormDraft.FromDetail(publishedDetail, "\"ETAG-PUB\"");
+        Assert.False(publishedDraft.HasUnsavedChanges);
+        Assert.True(publishedDraft.IsReadyForPublish);
+
+        publishedDraft.AudioUrl = "";
+        Assert.True(publishedDraft.HasUnsavedChanges);
+        Assert.False(publishedDraft.TryValidateForSave(out code, out _));
+        Assert.Equal("kanji-incomplete-content", code);
+    }
+
+    [Fact]
+    [Trait("Requirement", "FR-010")]
+    [Trait("Requirement", "FR-005")]
+    public async Task AdminKanjiManagementState_creates_edits_and_transitions_Draft_InReview_Published_with_FR005_media_gate()
+    {
+        var nowUtc = new DateTime(2026, 12, 30, 12, 0, 0, DateTimeKind.Utc);
+        AdminKanjiDetailDto? serverState = null;
+
+        static AdminKanjiDetailDto ApplySaveToDetail(
+            AdminKanjiDetailDto current,
+            ApiSaveKanjiRequest req,
+            int nextVersion)
+            => current with
+            {
+                JlptLevel = req.JlptLevel,
+                Version = nextVersion,
+                StrokeCount = req.StrokeCount,
+                Radical = req.Radical,
+                MnemonicVi = req.MnemonicVi,
+                MnemonicImageUrl = req.MnemonicImageUrl,
+                StrokeOrderAnimationUrl = req.StrokeOrderAnimationUrl,
+                AudioUrl = req.AudioUrl,
+                Readings = req.Readings.Select(r => new AdminKanjiReadingDto(r.Type, r.Kana, r.Romaji)).ToList(),
+                Meanings = req.Meanings.OrderBy(m => m.SortOrder).Select(m => new AdminKanjiMeaningDto(m.Language, m.Type, m.Text)).ToList(),
+                ExampleWords = req.ExampleWords.Select(e => new AdminKanjiExampleWordDto(e.Word, e.Reading, e.MeaningVi, e.SentenceJa)).ToList()
+            };
+
+        var fakeClient = new FakeAdminKanjiClient
+        {
+            OnList = q => AdminKanjiOperationResult<AdminPagedKanjiDto>.Success(
+                new AdminPagedKanjiDto([], q.Page, q.PageSize, 0, 0)),
+            OnCreate = req =>
+            {
+                serverState = new AdminKanjiDetailDto(
+                    301, req.Character, req.JlptLevel, "Draft", 1, req.StrokeCount, req.Radical, req.MnemonicVi,
+                    req.MnemonicImageUrl, req.StrokeOrderAnimationUrl, req.AudioUrl, 1, null, nowUtc, nowUtc, null,
+                    req.Readings.Select(r => new AdminKanjiReadingDto(r.Type, r.Kana, r.Romaji)).ToList(),
+                    req.Meanings.Select(m => new AdminKanjiMeaningDto(m.Language, m.Type, m.Text)).ToList(),
+                    req.ExampleWords.Select(e => new AdminKanjiExampleWordDto(e.Word, e.Reading, e.MeaningVi, e.SentenceJa)).ToList());
+                return AdminKanjiOperationResult<AdminKanjiDetailWithETagDto>.Success(
+                    new AdminKanjiDetailWithETagDto(serverState, "\"E1\""));
+            },
+            OnGetDetail = _ => AdminKanjiOperationResult<AdminKanjiDetailWithETagDto>.Success(
+                new AdminKanjiDetailWithETagDto(serverState!, "\"E1\"")),
+            OnUpdate = (_, etag, req) =>
+            {
+                var nextVer = serverState!.Status == "Published" ? serverState.Version + 1 : serverState.Version;
+                serverState = ApplySaveToDetail(serverState, req, nextVer);
+                return AdminKanjiOperationResult<AdminKanjiDetailWithETagDto>.Success(
+                    new AdminKanjiDetailWithETagDto(serverState, $"\"{etag.Trim('"')}-U\""));
+            },
+            OnSubmitReview = (_, etag) =>
+            {
+                serverState = serverState! with { Status = "InReview" };
+                return AdminKanjiOperationResult<AdminKanjiDetailWithETagDto>.Success(
+                    new AdminKanjiDetailWithETagDto(serverState, $"\"{etag.Trim('"')}-IR\""));
+            },
+            OnReturnDraft = (_, etag, _) =>
+            {
+                serverState = serverState! with { Status = "Draft" };
+                return AdminKanjiOperationResult<AdminKanjiDetailWithETagDto>.Success(
+                    new AdminKanjiDetailWithETagDto(serverState, $"\"{etag.Trim('"')}-DR\""));
+            },
+            OnPublish = (_, etag) =>
+            {
+                serverState = serverState! with { Status = "Published", PublishedAt = nowUtc };
+                return AdminKanjiOperationResult<AdminKanjiDetailWithETagDto>.Success(
+                    new AdminKanjiDetailWithETagDto(serverState, $"\"{etag.Trim('"')}-PUB\""));
+            }
+        };
+
+        var state = new AdminKanjiManagementState(fakeClient);
+        await state.InitializeAsync();
+
+        // 1. Tạo mới bản nháp Draft chưa có media nhưng có đủ Readings, Meanings, ExampleWords
+        state.OpenCreateForm();
+        Assert.NotNull(state.EditDraft);
+        Assert.True(state.EditDraft.IsCreateMode);
+
+        state.EditDraft.Character = "川";
+        state.EditDraft.JlptLevel = 5;
+        state.EditDraft.StrokeCount = 3;
+        state.EditDraft.Radical = "巛";
+        state.EditDraft.MnemonicVi = "Ba dòng nước chảy thành dòng sông";
+        state.EditDraft.AddReading("On", "セン", "sen");
+        state.EditDraft.AddReading("Kun", "かわ", "kawa");
+        state.EditDraft.AddMeaning("HanViet", "vi", "XUYÊN");
+        state.EditDraft.AddMeaning("Meaning", "vi", "Con sông");
+        state.EditDraft.AddExampleWord("川岸", "かわぎし", "Bờ sông", "川岸を散歩する。");
+
+        await state.SaveEditFormAsync();
+        Assert.Null(state.ErrorMessage);
+        Assert.False(state.EditDraft.IsCreateMode);
+        Assert.Equal(301, state.EditDraft.Id);
+        Assert.Equal("Draft", state.EditDraft.Status);
+        Assert.Single(state.Items);
+        Assert.Equal("XUYÊN", state.Items[0].HanVietDisplay);
+
+        // 2. Gửi duyệt Draft -> InReview (thành công dù chưa có media)
+        await state.SubmitForReviewAsync();
+        Assert.Null(state.ErrorMessage);
+        Assert.Equal("InReview", state.EditDraft.Status);
+        Assert.Equal("InReview", state.Items[0].Status);
+
+        // 3. Thử Xuất bản InReview -> Published khi đang thiếu cả 3 media -> BỊ CHẶN theo FR-005 AC-01, giữ nguyên InReview
+        await state.PublishCurrentKanjiAsync();
+        Assert.Equal("kanji-incomplete-content", state.ErrorCode);
+        Assert.Equal("InReview", state.EditDraft.Status);
+        Assert.Equal("InReview", state.Items[0].Status);
+        Assert.Empty(fakeClient.Publishes);
+
+        // 4. Trả về nháp InReview -> Draft kèm lý do
+        state.OpenReturnToDraftDialog();
+        Assert.True(state.ShowReturnDraftDialog);
+        state.ReturnDraftReason = "Cần đính kèm đủ Hình minh họa, GIF nét viết và Âm thanh";
+        await state.ConfirmReturnToDraftAsync();
+
+        Assert.False(state.ShowReturnDraftDialog);
+        Assert.Equal("Draft", state.EditDraft.Status);
+        Assert.Single(fakeClient.ReturnDrafts);
+
+        // 5. Bổ sung đủ 3 học liệu media ngay trên form rồi bấm Gửi duyệt -> tự động flush PUT rồi chuyển sang InReview
+        state.EditDraft.MnemonicImageUrl = "/media/kawa.webp";
+        state.EditDraft.StrokeOrderAnimationUrl = "/media/kawa.gif";
+        state.EditDraft.AudioUrl = "/media/kawa.mp3";
+        Assert.True(state.EditDraft.HasUnsavedChanges);
+        Assert.True(state.EditDraft.IsReadyForPublish);
+
+        await state.SubmitForReviewAsync();
+        Assert.Null(state.ErrorMessage);
+        Assert.Single(fakeClient.Updates);
+        Assert.Equal("InReview", state.EditDraft.Status);
+        Assert.True(state.Items[0].HasCompleteMedia);
+
+        // 6. Đủ 3/3 media + phiên âm Kana + nghĩa -> Xuất bản InReview -> Published thành công
+        await state.PublishCurrentKanjiAsync();
+        Assert.Null(state.ErrorMessage);
+        Assert.Single(fakeClient.Publishes);
+        Assert.Equal("Published", state.EditDraft.Status);
+        Assert.Equal("Published", state.Items[0].Status);
+
+        // 7. Chỉnh sửa chữ đã Published -> tự động nâng Version v1 -> v2 và báo lưu bản chụp KanjiRevisions
+        state.EditDraft.MnemonicVi = "Ba dòng nước song song tạo thành dòng sông lớn";
+        state.EditDraft.RemoveExampleWordAt(0);
+        state.EditDraft.AddExampleWord("小川", "おがわ", "Con suối nhỏ", null);
+
+        await state.SaveEditFormAsync();
+        Assert.Null(state.ErrorMessage);
+        Assert.Equal(2, state.EditDraft.Version);
+        Assert.Equal(2, state.Items[0].Version);
+        Assert.Contains("KanjiRevisions", state.SuccessMessage, StringComparison.Ordinal);
+        Assert.Contains("v2", state.SuccessMessage, StringComparison.Ordinal);
     }
 }

@@ -29,8 +29,15 @@ else
                 Tổng: @_state.TotalItems chữ Kanji
             </span>
             <button type="button"
+                    class="btn btn-primary btn-sm"
+                    disabled="@IsEditorBusy"
+                    data-testid="btn-create-kanji"
+                    @onclick="HandleOpenCreateForm">
+                + Tạo Kanji nháp
+            </button>
+            <button type="button"
                     class="btn btn-outline btn-sm"
-                    disabled="@_state.IsLoading"
+                    disabled="@(_state.IsLoading || IsEditorBusy)"
                     data-testid="btn-refresh-kanji"
                     @onclick="HandleRefreshAsync">
                 @(_state.IsLoading ? "Đang tải..." : "Làm mới")
@@ -184,12 +191,683 @@ else
     @if (!string.IsNullOrWhiteSpace(_state.ErrorMessage))
     {
         <div class="alert-danger" role="alert" data-testid="kanji-error-alert">
-            <strong>Không thể tải dữ liệu:</strong> @_state.ErrorMessage
+            <strong>Thao tác không thành công:</strong> @_state.ErrorMessage
             @if (!string.IsNullOrWhiteSpace(_state.ErrorCode))
             {
                 <code style="margin-left: 0.4rem;">(@_state.ErrorCode)</code>
             }
         </div>
+    }
+
+    @if (_state.IsLoadingEditor)
+    {
+        <section class="kanji-editor-panel" role="status" data-testid="kanji-editor-loading">
+            <div class="cell-secondary">
+                Đang tải chi tiết học liệu Kanji (readings, meanings, ví dụ &amp; ETag) từ máy chủ...
+            </div>
+        </section>
+    }
+    else if (_state.EditDraft is { } draft)
+    {
+        <section class="kanji-editor-panel" data-testid="kanji-editor-panel">
+            <div class="page-header-row" style="margin-bottom: 0.95rem;">
+                <div>
+                    <div class="badge-group">
+                        <span class="role-badge role-badge-editor">FR-010 AC-01 &amp; AC-02 — Biên tập Kanji</span>
+                        <span class="@GetKanjiStatusBadgeClass(draft.Status)" data-testid="editor-current-status">
+                            @draft.Status
+                        </span>
+                        @if (!draft.IsCreateMode)
+                        {
+                            <span class="role-badge role-badge-user" data-testid="editor-current-version">
+                                @draft.VersionLabel
+                            </span>
+                        }
+                        @if (!draft.IsCreateMode && draft.HasUnsavedChanges)
+                        {
+                            <span class="unsaved-chip" data-testid="kanji-unsaved-badge">
+                                ● Có thay đổi chưa lưu
+                            </span>
+                        }
+                    </div>
+                    <h2 class="dialog-title" style="margin-top: 0.45rem; font-size: 1.15rem;">
+                        @if (draft.IsCreateMode)
+                        {
+                            <span>Tạo chữ Kanji nháp mới (<code>Draft</code>)</span>
+                        }
+                        else
+                        {
+                            <span>Biên tập chữ Kanji <strong>@draft.Character</strong> <span class="cell-secondary">(#@draft.Id)</span></span>
+                        }
+                    </h2>
+                    <p class="cell-secondary" style="margin: 0;">
+                        Cập nhật cách đọc Onyomi/Kunyomi, âm Hán Việt, nghĩa, từ vựng ví dụ, học liệu đa phương tiện và luân chuyển trạng thái <code>Draft ⇄ InReview → Published</code>.
+                    </p>
+                </div>
+
+                <div class="header-actions">
+                    @if (!draft.IsCreateMode && draft.Id is { } existingId)
+                    {
+                        <button type="button"
+                                class="btn btn-outline btn-sm"
+                                disabled="@IsEditorBusy"
+                                data-testid="btn-reload-editor"
+                                @onclick="HandleReloadEditorAsync">
+                            Tải lại
+                        </button>
+                        <button type="button"
+                                class="btn btn-outline btn-sm"
+                                disabled="@IsEditorBusy"
+                                data-testid="btn-editor-open-revisions"
+                                @onclick="@(() => HandleOpenRevisionsFromEditorAsync(existingId, draft))">
+                            Lịch sử (@draft.VersionLabel)
+                        </button>
+                    }
+                    <button type="button"
+                            class="btn btn-outline btn-sm"
+                            disabled="@IsEditorBusy"
+                            data-testid="btn-close-editor"
+                            @onclick="HandleCloseEditor">
+                        Đóng
+                    </button>
+                </div>
+            </div>
+
+            <div class="kanji-workflow-box" data-testid="kanji-workflow-bar">
+                <div class="workflow-top-row">
+                    <div class="workflow-stepper" aria-label="Quy trình trạng thái Kanji">
+                        <span class="@GetWorkflowStepClass(draft.Status, AdminKanjiStatuses.Draft)">
+                            1. Draft (Nháp)
+                        </span>
+                        <span class="workflow-arrow">→</span>
+                        <span class="@GetWorkflowStepClass(draft.Status, AdminKanjiStatuses.InReview)">
+                            2. InReview (Chờ duyệt)
+                        </span>
+                        <span class="workflow-arrow">→</span>
+                        <span class="@GetWorkflowStepClass(draft.Status, AdminKanjiStatuses.Published)">
+                            3. Published (Xuất bản)
+                        </span>
+                        @if (draft.IsArchived)
+                        {
+                            <span class="workflow-arrow">→</span>
+                            <span class="workflow-step workflow-step-active">
+                                Archived (Lưu trữ)
+                            </span>
+                        }
+                    </div>
+
+                    @if (!draft.IsCreateMode)
+                    {
+                        <div class="workflow-actions">
+                            @if (draft.IsDraft)
+                            {
+                                <button type="button"
+                                        class="btn btn-primary btn-sm"
+                                        disabled="@(!draft.IsReadyForReview || IsEditorBusy)"
+                                        data-testid="btn-workflow-submit-review"
+                                        @onclick="HandleSubmitForReviewAsync">
+                                    @(_state.IsTransitioningStatus ? "Đang gửi duyệt..." : "Gửi duyệt (Draft → InReview)")
+                                </button>
+                            }
+                            else if (draft.IsInReview)
+                            {
+                                <button type="button"
+                                        class="btn btn-outline btn-sm"
+                                        disabled="@IsEditorBusy"
+                                        data-testid="btn-workflow-open-return-draft"
+                                        @onclick="HandleOpenReturnDraftDialog">
+                                    Trả về nháp (InReview → Draft)
+                                </button>
+                                <button type="button"
+                                        class="btn btn-success btn-sm"
+                                        disabled="@(!draft.IsReadyForPublish || IsEditorBusy)"
+                                        data-testid="btn-workflow-publish"
+                                        @onclick="HandlePublishKanjiAsync">
+                                    @(_state.IsTransitioningStatus ? "Đang xuất bản..." : "Xuất bản (InReview → Published)")
+                                </button>
+                            }
+
+                            @if (!draft.IsArchived)
+                            {
+                                <button type="button"
+                                        class="btn btn-outline-danger btn-sm"
+                                        disabled="@IsEditorBusy"
+                                        data-testid="btn-workflow-open-archive"
+                                        @onclick="HandleOpenArchiveConfirmation">
+                                    Lưu trữ (Archive)
+                                </button>
+                            }
+                        </div>
+                    }
+                </div>
+
+                <div class="badge-group" style="margin-top: 0.65rem;" data-testid="kanji-publish-readiness">
+                    <span class="cell-secondary" style="font-weight: 600;">Điều kiện FR-005 AC-01:</span>
+                    <span class="@GetMediaChipClass(draft.HasValidReadings)">
+                        @(draft.HasValidReadings ? "✓ Phiên âm Kana" : "✗ Phiên âm Kana")
+                    </span>
+                    <span class="@GetMediaChipClass(draft.HasValidMeanings)">
+                        @(draft.HasValidMeanings ? "✓ Hán Việt / Nghĩa" : "✗ Hán Việt / Nghĩa")
+                    </span>
+                    <span class="@GetMediaChipClass(draft.HasValidImage)">
+                        @(draft.HasValidImage ? "✓ Hình minh họa" : "✗ Hình minh họa")
+                    </span>
+                    <span class="@GetMediaChipClass(draft.HasValidStrokeAnimation)">
+                        @(draft.HasValidStrokeAnimation ? "✓ GIF nét viết" : "✗ GIF nét viết")
+                    </span>
+                    <span class="@GetMediaChipClass(draft.HasValidAudio)">
+                        @(draft.HasValidAudio ? "✓ Âm thanh" : "✗ Âm thanh")
+                    </span>
+                </div>
+
+                @if (!draft.IsCreateMode && draft.IsDraft && !draft.IsReadyForReview)
+                {
+                    <div class="workflow-gate-hint" data-testid="kanji-review-gate-warning">
+                        Cần bổ sung <strong>@string.Join(", ", draft.GetMissingReviewItemsVi())</strong> trước khi gửi duyệt sang <code>InReview</code>.
+                    </div>
+                }
+                else if (!draft.IsCreateMode && draft.IsInReview && !draft.IsReadyForPublish)
+                {
+                    <div class="workflow-gate-warning" data-testid="kanji-publish-gate-warning">
+                        <strong>Chưa đủ điều kiện chuyển sang Published (FR-005 AC-01):</strong> đang thiếu <strong>@string.Join(", ", draft.GetMissingPublishItemsVi())</strong>. Chữ thiếu media được phép lưu và giữ ở trạng thái <code>Draft</code> hoặc <code>InReview</code>.
+                    </div>
+                }
+                else if (!draft.IsCreateMode && draft.IsPublished)
+                {
+                    <div class="workflow-gate-info" data-testid="kanji-published-revision-notice">
+                        Chữ đang ở trạng thái <strong>Published (@draft.VersionLabel)</strong>: mỗi lần lưu chỉnh sửa sẽ tự động ghi bản chụp JSON hiện tại vào <code>KanjiRevisions</code>, tăng phiên bản lên <strong>v@(draft.Version + 1)</strong> và bắt buộc duy trì đủ 3 học liệu media + phiên âm Kana (FR-005 &amp; FR-010 AC-03).
+                    </div>
+                }
+                else if (draft.IsArchived)
+                {
+                    <div class="workflow-gate-warning" data-testid="kanji-archived-readonly-notice">
+                        Chữ Kanji đang ở trạng thái <strong>Archived (Lưu trữ)</strong> nên chỉ được phép xem, không thể chỉnh sửa nội dung.
+                    </div>
+                }
+            </div>
+
+            @if (_state.ShowReturnDraftDialog)
+            {
+                <section class="action-dialog-panel" role="dialog" aria-modal="true" data-testid="modal-return-draft">
+                    <h3 class="dialog-title">
+                        Trả chữ <strong>@draft.Character</strong> về trạng thái <code>Draft</code>
+                    </h3>
+                    <p class="dialog-body">
+                        Chữ Kanji sẽ chuyển từ <code>InReview</code> về lại <code>Draft</code> để biên tập viên bổ sung nội dung và ghi nhận thao tác <code>RETURN_DRAFT_KANJI</code> vào <code>AuditLogs</code>.
+                    </p>
+                    <div class="form-group">
+                        <label class="form-label" for="kanji-return-draft-reason">Ghi chú / Lý do trả về nháp (tùy chọn, tối đa 500 ký tự)</label>
+                        <input id="kanji-return-draft-reason"
+                               type="text"
+                               class="form-control"
+                               maxlength="500"
+                               placeholder="Ví dụ: Cần bổ sung GIF thứ tự nét viết và thêm câu ví dụ N5..."
+                               data-testid="input-return-draft-reason"
+                               @bind="_state.ReturnDraftReason"
+                               @bind:event="oninput" />
+                    </div>
+                    <div class="dialog-actions">
+                        <button type="button"
+                                class="btn btn-primary btn-sm"
+                                disabled="@IsEditorBusy"
+                                data-testid="btn-confirm-return-draft"
+                                @onclick="HandleConfirmReturnDraftAsync">
+                            @(_state.IsTransitioningStatus ? "Đang xử lý..." : "Xác nhận trả về Draft")
+                        </button>
+                        <button type="button"
+                                class="btn btn-outline btn-sm"
+                                disabled="@IsEditorBusy"
+                                data-testid="btn-cancel-return-draft"
+                                @onclick="HandleCancelReturnDraftDialog">
+                            Hủy bỏ
+                        </button>
+                    </div>
+                </section>
+            }
+
+            @if (_state.ShowArchiveConfirmation)
+            {
+                <section class="action-dialog-panel" role="dialog" aria-modal="true" data-testid="modal-confirm-archive">
+                    <h3 class="dialog-title">
+                        Xác nhận lưu trữ (Archive) chữ <strong>@draft.Character</strong>
+                    </h3>
+                    <p class="dialog-body">
+                        Sau khi chuyển sang <code>Archived</code>, chữ Kanji sẽ ngừng mở khóa cho người học mới và khóa quyền chỉnh sửa nội dung.
+                    </p>
+                    <div class="dialog-actions">
+                        <button type="button"
+                                class="btn btn-danger btn-sm"
+                                disabled="@IsEditorBusy"
+                                data-testid="btn-confirm-archive"
+                                @onclick="HandleConfirmArchiveAsync">
+                            @(_state.IsTransitioningStatus ? "Đang lưu trữ..." : "Xác nhận Archive")
+                        </button>
+                        <button type="button"
+                                class="btn btn-outline btn-sm"
+                                disabled="@IsEditorBusy"
+                                data-testid="btn-cancel-archive"
+                                @onclick="HandleCancelArchiveConfirmation">
+                            Hủy bỏ
+                        </button>
+                    </div>
+                </section>
+            }
+
+            <div class="editor-section-card" data-testid="editor-core-section">
+                <h3 class="editor-section-title">1. Thông tin cơ bản &amp; Học liệu đa phương tiện (FR-005)</h3>
+                <div class="editor-grid-4">
+                    <div class="form-group">
+                        <label class="form-label" for="kanji-edit-char">Chữ Kanji (1 ký tự) *</label>
+                        <input id="kanji-edit-char"
+                               type="text"
+                               class="form-control kanji-char-input"
+                               maxlength="4"
+                               placeholder="日"
+                               readonly="@(!draft.IsCreateMode)"
+                               disabled="@(!draft.IsEditable || IsEditorBusy)"
+                               data-testid="input-kanji-character"
+                               @bind="draft.Character"
+                               @bind:event="oninput" />
+                    </div>
+
+                    <div class="form-group">
+                        <label class="form-label" for="kanji-edit-level">Cấp độ JLPT *</label>
+                        <select id="kanji-edit-level"
+                                class="form-control"
+                                disabled="@(!draft.IsEditable || IsEditorBusy)"
+                                data-testid="select-kanji-level"
+                                @bind="draft.JlptLevel">
+                            <option value="5">JLPT N5</option>
+                            <option value="4">JLPT N4</option>
+                            <option value="3">JLPT N3</option>
+                            <option value="2">JLPT N2</option>
+                            <option value="1">JLPT N1</option>
+                        </select>
+                    </div>
+
+                    <div class="form-group">
+                        <label class="form-label" for="kanji-edit-strokes">Số nét viết (StrokeCount)</label>
+                        <input id="kanji-edit-strokes"
+                               type="number"
+                               min="1"
+                               max="64"
+                               class="form-control"
+                               placeholder="vd: 4"
+                               disabled="@(!draft.IsEditable || IsEditorBusy)"
+                               data-testid="input-kanji-strokes"
+                               @bind="draft.StrokeCount" />
+                    </div>
+
+                    <div class="form-group">
+                        <label class="form-label" for="kanji-edit-radical">Bộ thủ (Radical)</label>
+                        <input id="kanji-edit-radical"
+                               type="text"
+                               maxlength="4"
+                               class="form-control"
+                               placeholder="vd: 日"
+                               disabled="@(!draft.IsEditable || IsEditorBusy)"
+                               data-testid="input-kanji-radical"
+                               @bind="draft.Radical"
+                               @bind:event="oninput" />
+                    </div>
+                </div>
+
+                <div class="form-group">
+                    <label class="form-label" for="kanji-edit-mnemonic">Câu chuyện gợi nhớ tiếng Việt (MnemonicVi — tối đa 500 ký tự)</label>
+                    <textarea id="kanji-edit-mnemonic"
+                              rows="2"
+                              maxlength="500"
+                              class="form-control"
+                              placeholder="Nhập câu chuyện liên tưởng giúp người học ghi nhớ mặt chữ và ý nghĩa..."
+                              disabled="@(!draft.IsEditable || IsEditorBusy)"
+                              data-testid="textarea-kanji-mnemonic"
+                              @bind="draft.MnemonicVi"
+                              @bind:event="oninput"></textarea>
+                </div>
+
+                <div class="editor-grid-3">
+                    <div class="form-group" style="margin-bottom: 0;">
+                        <label class="form-label" for="kanji-edit-image-url">Hình minh họa (MnemonicImageUrl)</label>
+                        <input id="kanji-edit-image-url"
+                               type="text"
+                               maxlength="500"
+                               class="form-control"
+                               placeholder="/media/kanji/nichi.webp hoặc https://..."
+                               disabled="@(!draft.IsEditable || IsEditorBusy)"
+                               data-testid="input-kanji-image-url"
+                               @bind="draft.MnemonicImageUrl"
+                               @bind:event="oninput" />
+                    </div>
+
+                    <div class="form-group" style="margin-bottom: 0;">
+                        <label class="form-label" for="kanji-edit-anim-url">GIF nét viết (StrokeOrderAnimationUrl)</label>
+                        <input id="kanji-edit-anim-url"
+                               type="text"
+                               maxlength="500"
+                               class="form-control"
+                               placeholder="/media/kanji/nichi-stroke.gif hoặc https://..."
+                               disabled="@(!draft.IsEditable || IsEditorBusy)"
+                               data-testid="input-kanji-animation-url"
+                               @bind="draft.StrokeOrderAnimationUrl"
+                               @bind:event="oninput" />
+                    </div>
+
+                    <div class="form-group" style="margin-bottom: 0;">
+                        <label class="form-label" for="kanji-edit-audio-url">Âm thanh phát âm (AudioUrl)</label>
+                        <input id="kanji-edit-audio-url"
+                               type="text"
+                               maxlength="500"
+                               class="form-control"
+                               placeholder="/media/kanji/nichi.mp3 hoặc https://..."
+                               disabled="@(!draft.IsEditable || IsEditorBusy)"
+                               data-testid="input-kanji-audio-url"
+                               @bind="draft.AudioUrl"
+                               @bind:event="oninput" />
+                    </div>
+                </div>
+            </div>
+
+            <div class="editor-section-card" data-testid="editor-readings-section">
+                <div class="editor-section-header">
+                    <div>
+                        <h3 class="editor-section-title" style="margin-bottom: 0.15rem;">
+                            2. Cách đọc (Readings — Onyomi / Kunyomi) <span class="role-badge role-badge-user">@draft.Readings.Count</span>
+                        </h3>
+                        <span class="cell-secondary">Phiên âm bắt buộc sử dụng ký tự Hiragana hoặc Katakana chuẩn Nhật Bản.</span>
+                    </div>
+                    <div class="row-actions">
+                        <button type="button"
+                                class="btn btn-outline btn-sm"
+                                disabled="@(!draft.IsEditable || IsEditorBusy)"
+                                data-testid="btn-add-reading-on"
+                                @onclick="@(() => draft.AddReading(AdminReadingTypes.On))">
+                            + Thêm Onyomi (On)
+                        </button>
+                        <button type="button"
+                                class="btn btn-outline btn-sm"
+                                disabled="@(!draft.IsEditable || IsEditorBusy)"
+                                data-testid="btn-add-reading"
+                                @onclick="@(() => draft.AddReading(AdminReadingTypes.Kun))">
+                            + Thêm Kunyomi (Kun)
+                        </button>
+                    </div>
+                </div>
+
+                @if (draft.Readings.Count == 0)
+                {
+                    <div class="editor-empty-hint" data-testid="editor-readings-empty">
+                        Chưa có cách đọc nào. Bấm <strong>+ Thêm Onyomi</strong> hoặc <strong>+ Thêm Kunyomi</strong> để bổ sung phiên âm Kana.
+                    </div>
+                }
+                else
+                {
+                    <div class="editor-collection-list">
+                        @for (var i = 0; i < draft.Readings.Count; i++)
+                        {
+                            var idx = i;
+                            var row = draft.Readings[idx];
+                            var idxStr = idx.ToString(CultureInfo.InvariantCulture);
+
+                            <div class="editor-collection-row editor-reading-row" data-testid="@($"reading-row-{idxStr}")">
+                                <div>
+                                    <label class="form-label-xs">Loại âm</label>
+                                    <select class="form-control"
+                                            disabled="@(!draft.IsEditable || IsEditorBusy)"
+                                            data-testid="@($"select-reading-type-{idxStr}")"
+                                            @bind="row.Type">
+                                        <option value="@AdminReadingTypes.On">On (Onyomi)</option>
+                                        <option value="@AdminReadingTypes.Kun">Kun (Kunyomi)</option>
+                                    </select>
+                                </div>
+                                <div>
+                                    <label class="form-label-xs">Phiên âm Kana (Hiragana / Katakana) *</label>
+                                    <input type="text"
+                                           maxlength="50"
+                                           class="form-control"
+                                           placeholder="vd: ニチ hoặc ひ.び"
+                                           disabled="@(!draft.IsEditable || IsEditorBusy)"
+                                           data-testid="@($"input-reading-kana-{idxStr}")"
+                                           @bind="row.Kana"
+                                           @bind:event="oninput" />
+                                </div>
+                                <div>
+                                    <label class="form-label-xs">Romaji (tùy chọn)</label>
+                                    <input type="text"
+                                           maxlength="50"
+                                           class="form-control"
+                                           placeholder="vd: nichi / hi"
+                                           disabled="@(!draft.IsEditable || IsEditorBusy)"
+                                           data-testid="@($"input-reading-romaji-{idxStr}")"
+                                           @bind="row.Romaji"
+                                           @bind:event="oninput" />
+                                </div>
+                                <div class="editor-row-remove">
+                                    <button type="button"
+                                            class="btn btn-outline-danger btn-sm"
+                                            disabled="@(!draft.IsEditable || IsEditorBusy)"
+                                            data-testid="@($"btn-remove-reading-{idxStr}")"
+                                            @onclick="@(() => draft.RemoveReadingAt(idx))">
+                                        Xóa
+                                    </button>
+                                </div>
+                            </div>
+                        }
+                    </div>
+                }
+            </div>
+
+            <div class="editor-section-card" data-testid="editor-meanings-section">
+                <div class="editor-section-header">
+                    <div>
+                        <h3 class="editor-section-title" style="margin-bottom: 0.15rem;">
+                            3. Âm Hán Việt &amp; Nghĩa giải thích (Meanings) <span class="role-badge role-badge-user">@draft.Meanings.Count</span>
+                        </h3>
+                        <span class="cell-secondary">Phân tách rõ âm Hán Việt (<code>HanViet</code>) và nghĩa giải thích tiếng Việt / tiếng Anh (<code>Meaning</code>).</span>
+                    </div>
+                    <div class="row-actions">
+                        <button type="button"
+                                class="btn btn-outline btn-sm"
+                                disabled="@(!draft.IsEditable || IsEditorBusy)"
+                                data-testid="btn-add-meaning-hanviet"
+                                @onclick="@(() => draft.AddMeaning(AdminMeaningTypes.HanViet, AdminMeaningLanguages.Vietnamese))">
+                            + Thêm Âm Hán Việt
+                        </button>
+                        <button type="button"
+                                class="btn btn-outline btn-sm"
+                                disabled="@(!draft.IsEditable || IsEditorBusy)"
+                                data-testid="btn-add-meaning"
+                                @onclick="@(() => draft.AddMeaning(AdminMeaningTypes.Meaning, AdminMeaningLanguages.Vietnamese))">
+                            + Thêm Nghĩa
+                        </button>
+                    </div>
+                </div>
+
+                @if (draft.Meanings.Count == 0)
+                {
+                    <div class="editor-empty-hint" data-testid="editor-meanings-empty">
+                        Chưa có âm Hán Việt hoặc nghĩa nào. Bấm <strong>+ Thêm Âm Hán Việt</strong> hoặc <strong>+ Thêm Nghĩa</strong> để bổ sung.
+                    </div>
+                }
+                else
+                {
+                    <div class="editor-collection-list">
+                        @for (var i = 0; i < draft.Meanings.Count; i++)
+                        {
+                            var idx = i;
+                            var row = draft.Meanings[idx];
+                            var idxStr = idx.ToString(CultureInfo.InvariantCulture);
+
+                            <div class="editor-collection-row editor-meaning-row" data-testid="@($"meaning-row-{idxStr}")">
+                                <div>
+                                    <label class="form-label-xs">Phân loại</label>
+                                    <select class="form-control"
+                                            disabled="@(!draft.IsEditable || IsEditorBusy)"
+                                            data-testid="@($"select-meaning-type-{idxStr}")"
+                                            @bind="row.Type">
+                                        <option value="@AdminMeaningTypes.HanViet">HanViet (Âm Hán Việt)</option>
+                                        <option value="@AdminMeaningTypes.Meaning">Meaning (Nghĩa)</option>
+                                    </select>
+                                </div>
+                                <div>
+                                    <label class="form-label-xs">Ngôn ngữ</label>
+                                    <select class="form-control"
+                                            disabled="@(!draft.IsEditable || IsEditorBusy)"
+                                            data-testid="@($"select-meaning-lang-{idxStr}")"
+                                            @bind="row.Language">
+                                        <option value="@AdminMeaningLanguages.Vietnamese">Tiếng Việt (vi)</option>
+                                        <option value="@AdminMeaningLanguages.English">Tiếng Anh (en)</option>
+                                    </select>
+                                </div>
+                                <div>
+                                    <label class="form-label-xs">Nội dung Âm Hán Việt / Nghĩa *</label>
+                                    <input type="text"
+                                           maxlength="300"
+                                           class="form-control"
+                                           placeholder="vd: NHẬT hoặc Mặt trời, ngày"
+                                           disabled="@(!draft.IsEditable || IsEditorBusy)"
+                                           data-testid="@($"input-meaning-text-{idxStr}")"
+                                           @bind="row.Text"
+                                           @bind:event="oninput" />
+                                </div>
+                                <div class="editor-row-remove">
+                                    <button type="button"
+                                            class="btn btn-outline-danger btn-sm"
+                                            disabled="@(!draft.IsEditable || IsEditorBusy)"
+                                            data-testid="@($"btn-remove-meaning-{idxStr}")"
+                                            @onclick="@(() => draft.RemoveMeaningAt(idx))">
+                                        Xóa
+                                    </button>
+                                </div>
+                            </div>
+                        }
+                    </div>
+                }
+            </div>
+
+            <div class="editor-section-card" data-testid="editor-examples-section">
+                <div class="editor-section-header">
+                    <div>
+                        <h3 class="editor-section-title" style="margin-bottom: 0.15rem;">
+                            4. Từ vựng &amp; Câu ví dụ (ExampleWords) <span class="role-badge role-badge-user">@draft.ExampleWords.Count</span>
+                        </h3>
+                        <span class="cell-secondary">Từ ghép chứa chữ Kanji kèm cách đọc, nghĩa tiếng Việt và câu ví dụ ngữ cảnh.</span>
+                    </div>
+                    <button type="button"
+                            class="btn btn-outline btn-sm"
+                            disabled="@(!draft.IsEditable || IsEditorBusy)"
+                            data-testid="btn-add-example"
+                            @onclick="@(() => draft.AddExampleWord())">
+                        + Thêm ví dụ
+                    </button>
+                </div>
+
+                @if (draft.ExampleWords.Count == 0)
+                {
+                    <div class="editor-empty-hint" data-testid="editor-examples-empty">
+                        Chưa có từ vựng ví dụ nào. Bấm <strong>+ Thêm ví dụ</strong> để bổ sung từ ghép và câu mẫu.
+                    </div>
+                }
+                else
+                {
+                    <div class="editor-collection-list">
+                        @for (var i = 0; i < draft.ExampleWords.Count; i++)
+                        {
+                            var idx = i;
+                            var row = draft.ExampleWords[idx];
+                            var idxStr = idx.ToString(CultureInfo.InvariantCulture);
+
+                            <div class="editor-collection-row editor-example-row" data-testid="@($"example-row-{idxStr}")">
+                                <div>
+                                    <label class="form-label-xs">Từ vựng (Word) *</label>
+                                    <input type="text"
+                                           maxlength="100"
+                                           class="form-control"
+                                           placeholder="vd: 日本"
+                                           disabled="@(!draft.IsEditable || IsEditorBusy)"
+                                           data-testid="@($"input-example-word-{idxStr}")"
+                                           @bind="row.Word"
+                                           @bind:event="oninput" />
+                                </div>
+                                <div>
+                                    <label class="form-label-xs">Cách đọc (Reading) *</label>
+                                    <input type="text"
+                                           maxlength="100"
+                                           class="form-control"
+                                           placeholder="vd: にほん"
+                                           disabled="@(!draft.IsEditable || IsEditorBusy)"
+                                           data-testid="@($"input-example-reading-{idxStr}")"
+                                           @bind="row.Reading"
+                                           @bind:event="oninput" />
+                                </div>
+                                <div>
+                                    <label class="form-label-xs">Nghĩa tiếng Việt *</label>
+                                    <input type="text"
+                                           maxlength="300"
+                                           class="form-control"
+                                           placeholder="vd: Nhật Bản"
+                                           disabled="@(!draft.IsEditable || IsEditorBusy)"
+                                           data-testid="@($"input-example-meaning-{idxStr}")"
+                                           @bind="row.MeaningVi"
+                                           @bind:event="oninput" />
+                                </div>
+                                <div>
+                                    <label class="form-label-xs">Câu ví dụ tiếng Nhật (tùy chọn)</label>
+                                    <input type="text"
+                                           maxlength="500"
+                                           class="form-control"
+                                           placeholder="vd: 日本へ留学します。"
+                                           disabled="@(!draft.IsEditable || IsEditorBusy)"
+                                           data-testid="@($"input-example-sentence-{idxStr}")"
+                                           @bind="row.SentenceJa"
+                                           @bind:event="oninput" />
+                                </div>
+                                <div class="editor-row-remove">
+                                    <button type="button"
+                                            class="btn btn-outline-danger btn-sm"
+                                            disabled="@(!draft.IsEditable || IsEditorBusy)"
+                                            data-testid="@($"btn-remove-example-{idxStr}")"
+                                            @onclick="@(() => draft.RemoveExampleWordAt(idx))">
+                                        Xóa
+                                    </button>
+                                </div>
+                            </div>
+                        }
+                    </div>
+                }
+            </div>
+
+            <div class="editor-footer-bar">
+                <span class="cell-secondary">
+                    @if (draft.IsCreateMode)
+                    {
+                        <span>Bản ghi mới sẽ được khởi tạo ở trạng thái <code>Draft (v1)</code>.</span>
+                    }
+                    else
+                    {
+                        <span>Đồng bộ lạc quan ETag (<code>If-Match</code>) được bật để chống ghi đè dữ liệu đồng thời.</span>
+                    }
+                </span>
+                <div class="row-actions">
+                    <button type="button"
+                            class="btn btn-outline"
+                            disabled="@IsEditorBusy"
+                            data-testid="btn-cancel-editor"
+                            @onclick="HandleCloseEditor">
+                        Đóng biểu mẫu
+                    </button>
+                    @if (draft.IsEditable)
+                    {
+                        <button type="button"
+                                class="btn btn-primary"
+                                disabled="@IsEditorBusy"
+                                data-testid="btn-save-kanji"
+                                @onclick="HandleSaveEditorAsync">
+                            @GetSaveButtonLabel(draft)
+                        </button>
+                    }
+                </div>
+            </div>
+        </section>
     }
 
     @if (_state.SelectedKanji is { } selected)
@@ -340,7 +1018,7 @@ else
                     <th style="width: 165px;">Trạng thái</th>
                     <th>Học liệu Media (FR-005)</th>
                     <th style="width: 100px; text-align: right;">Phiên bản</th>
-                    <th style="width: 150px; text-align: right;">Lịch sử</th>
+                    <th style="width: 235px; text-align: right;">Thao tác</th>
                 </tr>
             </thead>
             <tbody>
@@ -422,13 +1100,22 @@ else
                                 </span>
                             </td>
                             <td style="text-align: right;">
-                                <button type="button"
-                                        class="btn btn-outline btn-sm"
-                                        disabled="@(_state.IsLoadingRevisions || _state.IsRollingBack)"
-                                        data-testid="@($"btn-kanji-revisions-{item.Id.ToString(CultureInfo.InvariantCulture)}")"
-                                        @onclick="@(() => HandleOpenRevisionsAsync(item))">
-                                    Lịch sử (@item.VersionLabel)
-                                </button>
+                                <div class="row-actions">
+                                    <button type="button"
+                                            class="btn btn-primary btn-sm"
+                                            disabled="@IsEditorBusy"
+                                            data-testid="@($"btn-edit-kanji-{item.Id.ToString(CultureInfo.InvariantCulture)}")"
+                                            @onclick="@(() => HandleOpenEditFormAsync(item))">
+                                        @(item.IsArchived ? "Xem" : "Biên tập")
+                                    </button>
+                                    <button type="button"
+                                            class="btn btn-outline btn-sm"
+                                            disabled="@(_state.IsLoadingRevisions || _state.IsRollingBack || IsEditorBusy)"
+                                            data-testid="@($"btn-kanji-revisions-{item.Id.ToString(CultureInfo.InvariantCulture)}")"
+                                            @onclick="@(() => HandleOpenRevisionsAsync(item))">
+                                        Lịch sử (@item.VersionLabel)
+                                    </button>
+                                </div>
                             </td>
                         </tr>
                     }
@@ -481,6 +1168,11 @@ else
     public int? InitialPage { get; set; }
 
     private AdminKanjiManagementState? _state;
+
+    private bool IsEditorBusy
+        => _state is { IsLoadingEditor: true }
+           or { IsSavingKanji: true }
+           or { IsTransitioningStatus: true };
 
     protected override async Task OnInitializedAsync()
     {
@@ -557,6 +1249,96 @@ else
 
     private void HandleCancelRollback()
         => _state?.CancelRollbackConfirmation();
+
+    private void HandleOpenCreateForm()
+        => _state?.OpenCreateForm();
+
+    private Task HandleOpenEditFormAsync(AdminKanjiSummaryItemDto item)
+        => _state is null ? Task.CompletedTask : _state.OpenEditFormAsync(item);
+
+    private Task HandleReloadEditorAsync()
+        => _state is null ? Task.CompletedTask : _state.ReloadCurrentEditFormAsync();
+
+    private void HandleCloseEditor()
+        => _state?.CloseEditForm();
+
+    private Task HandleSaveEditorAsync()
+        => _state is null ? Task.CompletedTask : _state.SaveEditFormAsync();
+
+    private Task HandleSubmitForReviewAsync()
+        => _state is null ? Task.CompletedTask : _state.SubmitForReviewAsync();
+
+    private void HandleOpenReturnDraftDialog()
+        => _state?.OpenReturnToDraftDialog();
+
+    private void HandleCancelReturnDraftDialog()
+        => _state?.CancelReturnToDraftDialog();
+
+    private Task HandleConfirmReturnDraftAsync()
+        => _state is null ? Task.CompletedTask : _state.ConfirmReturnToDraftAsync();
+
+    private Task HandlePublishKanjiAsync()
+        => _state is null ? Task.CompletedTask : _state.PublishCurrentKanjiAsync();
+
+    private void HandleOpenArchiveConfirmation()
+        => _state?.OpenArchiveConfirmation();
+
+    private void HandleCancelArchiveConfirmation()
+        => _state?.CancelArchiveConfirmation();
+
+    private Task HandleConfirmArchiveAsync()
+        => _state is null ? Task.CompletedTask : _state.ConfirmArchiveAsync();
+
+    private Task HandleOpenRevisionsFromEditorAsync(int kanjiId, AdminKanjiEditFormDraft draft)
+    {
+        if (_state is null)
+        {
+            return Task.CompletedTask;
+        }
+
+        var summary = _state.Items.FirstOrDefault(x => x.Id == kanjiId)
+                      ?? new AdminKanjiSummaryItemDto(
+                          Id: kanjiId,
+                          Character: draft.Character,
+                          JlptLevel: draft.JlptLevel,
+                          Status: draft.Status,
+                          Version: draft.Version,
+                          HanViet: draft.Meanings
+                              .Where(m => string.Equals(m.Type, AdminMeaningTypes.HanViet, StringComparison.OrdinalIgnoreCase)
+                                          && !string.IsNullOrWhiteSpace(m.Text))
+                              .Select(m => m.Text.Trim())
+                              .ToList(),
+                          HasImage: draft.HasValidImage,
+                          HasStrokeAnimation: draft.HasValidStrokeAnimation,
+                          HasAudio: draft.HasValidAudio);
+
+        return _state.OpenRevisionsAsync(summary);
+    }
+
+    private string GetSaveButtonLabel(AdminKanjiEditFormDraft draft)
+    {
+        if (_state is { IsSavingKanji: true })
+        {
+            return "Đang lưu...";
+        }
+
+        if (draft.IsCreateMode)
+        {
+            return "Tạo bản nháp Kanji";
+        }
+
+        if (draft.IsPublished)
+        {
+            return "Lưu cập nhật & Tạo bản chụp mới";
+        }
+
+        return "Lưu nội dung Kanji";
+    }
+
+    private static string GetWorkflowStepClass(string? currentStatus, string stepStatus)
+        => string.Equals(currentStatus, stepStatus, StringComparison.OrdinalIgnoreCase)
+            ? "workflow-step workflow-step-active"
+            : "workflow-step";
 
     private async Task HandleSearchKeyDownAsync(KeyboardEventArgs e)
     {

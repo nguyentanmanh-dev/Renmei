@@ -73,6 +73,49 @@ public sealed class KanjiManagementComponentTests
                 : AdminKanjiOperationResult<AdminKanjiDetailWithETagDto>.Fail(
                     AdminKanjiOperationError.NotFound, "Not found", "kanji-not-found"));
 
+        public Task<AdminKanjiOperationResult<AdminKanjiDetailWithETagDto>> CreateKanjiAsync(
+            ApiSaveKanjiRequest request,
+            CancellationToken ct = default)
+            => Task.FromResult(AdminKanjiOperationResult<AdminKanjiDetailWithETagDto>.Fail(
+                AdminKanjiOperationError.ApiUnavailable, "Not configured", "not-configured"));
+
+        public Task<AdminKanjiOperationResult<AdminKanjiDetailWithETagDto>> UpdateKanjiAsync(
+            int id,
+            string eTag,
+            ApiSaveKanjiRequest request,
+            CancellationToken ct = default)
+            => Task.FromResult(AdminKanjiOperationResult<AdminKanjiDetailWithETagDto>.Fail(
+                AdminKanjiOperationError.ApiUnavailable, "Not configured", "not-configured"));
+
+        public Task<AdminKanjiOperationResult<AdminKanjiDetailWithETagDto>> SubmitReviewAsync(
+            int id,
+            string eTag,
+            CancellationToken ct = default)
+            => Task.FromResult(AdminKanjiOperationResult<AdminKanjiDetailWithETagDto>.Fail(
+                AdminKanjiOperationError.ApiUnavailable, "Not configured", "not-configured"));
+
+        public Task<AdminKanjiOperationResult<AdminKanjiDetailWithETagDto>> ReturnToDraftAsync(
+            int id,
+            string eTag,
+            string? reason = null,
+            CancellationToken ct = default)
+            => Task.FromResult(AdminKanjiOperationResult<AdminKanjiDetailWithETagDto>.Fail(
+                AdminKanjiOperationError.ApiUnavailable, "Not configured", "not-configured"));
+
+        public Task<AdminKanjiOperationResult<AdminKanjiDetailWithETagDto>> PublishKanjiAsync(
+            int id,
+            string eTag,
+            CancellationToken ct = default)
+            => Task.FromResult(AdminKanjiOperationResult<AdminKanjiDetailWithETagDto>.Fail(
+                AdminKanjiOperationError.ApiUnavailable, "Not configured", "not-configured"));
+
+        public Task<AdminKanjiOperationResult<AdminKanjiDetailWithETagDto>> ArchiveKanjiAsync(
+            int id,
+            string eTag,
+            CancellationToken ct = default)
+            => Task.FromResult(AdminKanjiOperationResult<AdminKanjiDetailWithETagDto>.Fail(
+                AdminKanjiOperationError.ApiUnavailable, "Not configured", "not-configured"));
+
         public Task<AdminKanjiOperationResult<IReadOnlyList<AdminKanjiRevisionItemDto>>> ListRevisionsAsync(
             int id,
             CancellationToken ct = default)
@@ -312,5 +355,204 @@ public sealed class KanjiManagementComponentTests
         Assert.Contains("data-testid=\"modal-confirm-kanji-rollback\"", html, StringComparison.Ordinal);
         Assert.Contains("data-testid=\"input-rollback-reason\"", html, StringComparison.Ordinal);
         Assert.Contains("Xác nhận khôi phục v1", html, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    [Trait("Requirement", "FR-010")]
+    public async Task KanjiManagementPanel_renders_edit_form_with_readings_meanings_examples_and_Draft_submit_review_workflow()
+    {
+        var nowUtc = new DateTime(2026, 12, 30, 9, 0, 0, DateTimeKind.Utc);
+        var summary = new AdminKanjiSummaryItemDto(105, "水", 5, "Draft", 1, ["THỦY"], true, false, false);
+        var detail = new AdminKanjiDetailDto(
+            Id: 105,
+            Character: "水",
+            JlptLevel: 5,
+            Status: "Draft",
+            Version: 1,
+            StrokeCount: 4,
+            Radical: "水",
+            MnemonicVi: "Dòng nước mát chảy giữa khe đá",
+            MnemonicImageUrl: "/media/mizu.webp",
+            StrokeOrderAnimationUrl: null,
+            AudioUrl: null,
+            SourceId: 1,
+            CreatedBy: null,
+            CreatedAt: nowUtc,
+            UpdatedAt: nowUtc,
+            PublishedAt: null,
+            Readings:
+            [
+                new AdminKanjiReadingDto("On", "スイ", "sui"),
+                new AdminKanjiReadingDto("Kun", "みず", "mizu")
+            ],
+            Meanings:
+            [
+                new AdminKanjiMeaningDto("vi", "HanViet", "THỦY"),
+                new AdminKanjiMeaningDto("vi", "Meaning", "Nước")
+            ],
+            ExampleWords:
+            [
+                new AdminKanjiExampleWordDto("水曜日", "すいようび", "Thứ Tư", "水曜日にテストがあります。")
+            ]);
+
+        var client = new StubKanjiClient(
+            q => AdminKanjiOperationResult<AdminPagedKanjiDto>.Success(
+                new AdminPagedKanjiDto([summary], q.Page, q.PageSize, 1, 1)),
+            detailHandler: _ => AdminKanjiOperationResult<AdminKanjiDetailWithETagDto>.Success(
+                new AdminKanjiDetailWithETagDto(detail, "\"ETAG-MIZU-1\"")));
+
+        var state = new AdminKanjiManagementState(client);
+        await state.InitializeAsync();
+        await state.OpenEditFormAsync(summary);
+
+        var html = await RenderAsync<KanjiManagementPanel>(
+            CreateSession("Editor"),
+            client,
+            state,
+            new Dictionary<string, object?>
+            {
+                [nameof(KanjiManagementPanel.StateOverride)] = state,
+                [nameof(KanjiManagementPanel.AutoInitialize)] = false
+            });
+
+        Assert.Contains("data-testid=\"btn-create-kanji\"", html, StringComparison.Ordinal);
+        Assert.Contains("data-testid=\"btn-edit-kanji-105\"", html, StringComparison.Ordinal);
+        Assert.Contains("data-testid=\"kanji-editor-panel\"", html, StringComparison.Ordinal);
+        Assert.Contains("data-testid=\"kanji-workflow-bar\"", html, StringComparison.Ordinal);
+        Assert.Contains("data-testid=\"btn-workflow-submit-review\"", html, StringComparison.Ordinal);
+        Assert.Contains("Gửi duyệt (Draft → InReview)", html, StringComparison.Ordinal);
+
+        // Các phân mục biên tập Readings, Meanings, ExampleWords
+        Assert.Contains("data-testid=\"editor-readings-section\"", html, StringComparison.Ordinal);
+        Assert.Contains("data-testid=\"reading-row-0\"", html, StringComparison.Ordinal);
+        Assert.Contains("data-testid=\"reading-row-1\"", html, StringComparison.Ordinal);
+        Assert.Contains("スイ", html, StringComparison.Ordinal);
+        Assert.Contains("みず", html, StringComparison.Ordinal);
+
+        Assert.Contains("data-testid=\"editor-meanings-section\"", html, StringComparison.Ordinal);
+        Assert.Contains("data-testid=\"meaning-row-0\"", html, StringComparison.Ordinal);
+        Assert.Contains("data-testid=\"meaning-row-1\"", html, StringComparison.Ordinal);
+        Assert.Contains("THỦY", html, StringComparison.Ordinal);
+        Assert.Contains("Nước", html, StringComparison.Ordinal);
+
+        Assert.Contains("data-testid=\"editor-examples-section\"", html, StringComparison.Ordinal);
+        Assert.Contains("data-testid=\"example-row-0\"", html, StringComparison.Ordinal);
+        Assert.Contains("水曜日", html, StringComparison.Ordinal);
+        Assert.Contains("すいようび", html, StringComparison.Ordinal);
+        Assert.Contains("Thứ Tư", html, StringComparison.Ordinal);
+
+        Assert.Contains("data-testid=\"btn-save-kanji\"", html, StringComparison.Ordinal);
+        Assert.Contains("Lưu nội dung Kanji", html, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    [Trait("Requirement", "FR-010")]
+    [Trait("Requirement", "FR-005")]
+    public async Task KanjiManagementPanel_renders_InReview_workflow_publish_gate_warning_and_return_draft_dialog_when_missing_media()
+    {
+        var nowUtc = new DateTime(2026, 12, 30, 9, 30, 0, DateTimeKind.Utc);
+        var summary = new AdminKanjiSummaryItemDto(102, "川", 5, "InReview", 1, ["XUYÊN"], true, false, false);
+        var detail = new AdminKanjiDetailDto(
+            Id: 102,
+            Character: "川",
+            JlptLevel: 5,
+            Status: "InReview",
+            Version: 1,
+            StrokeCount: 3,
+            Radical: "巛",
+            MnemonicVi: "Dòng sông ba nhánh",
+            MnemonicImageUrl: "/media/kawa.webp",
+            StrokeOrderAnimationUrl: null,
+            AudioUrl: null,
+            SourceId: 1,
+            CreatedBy: null,
+            CreatedAt: nowUtc,
+            UpdatedAt: nowUtc,
+            PublishedAt: null,
+            Readings: [new AdminKanjiReadingDto("Kun", "かわ", "kawa")],
+            Meanings: [new AdminKanjiMeaningDto("vi", "HanViet", "XUYÊN")],
+            ExampleWords: []);
+
+        var client = new StubKanjiClient(
+            q => AdminKanjiOperationResult<AdminPagedKanjiDto>.Success(
+                new AdminPagedKanjiDto([summary], q.Page, q.PageSize, 1, 1)),
+            detailHandler: _ => AdminKanjiOperationResult<AdminKanjiDetailWithETagDto>.Success(
+                new AdminKanjiDetailWithETagDto(detail, "\"ETAG-KAWA-IR\"")));
+
+        var state = new AdminKanjiManagementState(client);
+        await state.InitializeAsync();
+        await state.OpenEditFormAsync(summary);
+        state.OpenReturnToDraftDialog();
+
+        var html = await RenderAsync<KanjiManagementPanel>(
+            CreateSession("Admin"),
+            client,
+            state,
+            new Dictionary<string, object?>
+            {
+                [nameof(KanjiManagementPanel.StateOverride)] = state,
+                [nameof(KanjiManagementPanel.AutoInitialize)] = false
+            });
+
+        Assert.Contains("data-testid=\"btn-workflow-open-return-draft\"", html, StringComparison.Ordinal);
+        Assert.Contains("data-testid=\"btn-workflow-publish\"", html, StringComparison.Ordinal);
+        Assert.Contains("data-testid=\"kanji-publish-gate-warning\"", html, StringComparison.Ordinal);
+        Assert.Contains("GIF nét viết, Âm thanh", html, StringComparison.Ordinal);
+        Assert.Contains("data-testid=\"modal-return-draft\"", html, StringComparison.Ordinal);
+        Assert.Contains("data-testid=\"input-return-draft-reason\"", html, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    [Trait("Requirement", "FR-010")]
+    public async Task KanjiManagementPanel_renders_Published_revision_notice_and_Archived_readonly_mode()
+    {
+        var nowUtc = new DateTime(2026, 12, 30, 10, 0, 0, DateTimeKind.Utc);
+        var pubDetail = new AdminKanjiDetailDto(
+            101, "日", 5, "Published", 3, 4, "日", "Mặt trời", "/img.webp", "/a.gif", "/a.mp3", 1,
+            null, nowUtc, nowUtc, nowUtc,
+            [new AdminKanjiReadingDto("On", "ニチ", "nichi")],
+            [new AdminKanjiMeaningDto("vi", "HanViet", "NHẬT")],
+            []);
+        var archivedDetail = pubDetail with { Id = 104, Character = "旧", Status = "Archived" };
+
+        var client = new StubKanjiClient(
+            q => AdminKanjiOperationResult<AdminPagedKanjiDto>.Success(
+                new AdminPagedKanjiDto([pubDetail.ToSummaryItem(), archivedDetail.ToSummaryItem()], q.Page, q.PageSize, 2, 1)),
+            detailHandler: id => AdminKanjiOperationResult<AdminKanjiDetailWithETagDto>.Success(
+                new AdminKanjiDetailWithETagDto(id == 101 ? pubDetail : archivedDetail, "\"ETAG-X\"")));
+
+        var state = new AdminKanjiManagementState(client);
+        await state.InitializeAsync();
+
+        // 1. Khi mở chữ đang Published -> hiển thị cảnh báo tự lưu bản chụp KanjiRevisions lên v4
+        await state.OpenEditFormAsync(101);
+        var pubHtml = await RenderAsync<KanjiManagementPanel>(
+            CreateSession("Editor"),
+            client,
+            state,
+            new Dictionary<string, object?>
+            {
+                [nameof(KanjiManagementPanel.StateOverride)] = state,
+                [nameof(KanjiManagementPanel.AutoInitialize)] = false
+            });
+
+        Assert.Contains("data-testid=\"kanji-published-revision-notice\"", pubHtml, StringComparison.Ordinal);
+        Assert.Contains("v4", pubHtml, StringComparison.Ordinal);
+        Assert.Contains("Lưu cập nhật & Tạo bản chụp mới", pubHtml, StringComparison.Ordinal);
+
+        // 2. Khi mở chữ đã Archived -> chế độ chỉ xem, ẩn nút Lưu
+        await state.OpenEditFormAsync(104);
+        var archHtml = await RenderAsync<KanjiManagementPanel>(
+            CreateSession("Editor"),
+            client,
+            state,
+            new Dictionary<string, object?>
+            {
+                [nameof(KanjiManagementPanel.StateOverride)] = state,
+                [nameof(KanjiManagementPanel.AutoInitialize)] = false
+            });
+
+        Assert.Contains("data-testid=\"kanji-archived-readonly-notice\"", archHtml, StringComparison.Ordinal);
+        Assert.DoesNotContain("data-testid=\"btn-save-kanji\"", archHtml, StringComparison.Ordinal);
     }
 }

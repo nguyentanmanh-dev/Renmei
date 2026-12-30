@@ -155,6 +155,155 @@ public sealed class AdminKanjiClient(
         }
     }
 
+    public Task<AdminKanjiOperationResult<AdminKanjiDetailWithETagDto>> CreateKanjiAsync(
+        ApiSaveKanjiRequest request,
+        CancellationToken ct = default)
+    {
+        ArgumentNullException.ThrowIfNull(request);
+
+        return SendDetailMutationAsync(
+            HttpMethod.Post,
+            "/api/v1/admin/kanji",
+            eTag: null,
+            requireETag: false,
+            content: JsonContent.Create(request, options: JsonOptions),
+            actionDescription: "tạo bản nháp Kanji mới",
+            ct);
+    }
+
+    public Task<AdminKanjiOperationResult<AdminKanjiDetailWithETagDto>> UpdateKanjiAsync(
+        int id,
+        string eTag,
+        ApiSaveKanjiRequest request,
+        CancellationToken ct = default)
+    {
+        ArgumentNullException.ThrowIfNull(request);
+
+        if (id <= 0)
+        {
+            return Task.FromResult(AdminKanjiOperationResult<AdminKanjiDetailWithETagDto>.Fail(
+                AdminKanjiOperationError.ValidationFailed,
+                "Mã Kanji không hợp lệ.",
+                "invalid-kanji-id"));
+        }
+
+        var url = string.Create(CultureInfo.InvariantCulture, $"/api/v1/admin/kanji/{id}");
+        return SendDetailMutationAsync(
+            HttpMethod.Put,
+            url,
+            eTag: eTag,
+            requireETag: true,
+            content: JsonContent.Create(request, options: JsonOptions),
+            actionDescription: "cập nhật nội dung Kanji",
+            ct);
+    }
+
+    public Task<AdminKanjiOperationResult<AdminKanjiDetailWithETagDto>> SubmitReviewAsync(
+        int id,
+        string eTag,
+        CancellationToken ct = default)
+    {
+        if (id <= 0)
+        {
+            return Task.FromResult(AdminKanjiOperationResult<AdminKanjiDetailWithETagDto>.Fail(
+                AdminKanjiOperationError.ValidationFailed,
+                "Mã Kanji không hợp lệ.",
+                "invalid-kanji-id"));
+        }
+
+        var url = string.Create(CultureInfo.InvariantCulture, $"/api/v1/admin/kanji/{id}/submit-review");
+        return SendDetailMutationAsync(
+            HttpMethod.Post,
+            url,
+            eTag: eTag,
+            requireETag: true,
+            content: null,
+            actionDescription: "gửi duyệt Kanji (Draft → InReview)",
+            ct);
+    }
+
+    public Task<AdminKanjiOperationResult<AdminKanjiDetailWithETagDto>> ReturnToDraftAsync(
+        int id,
+        string eTag,
+        string? reason = null,
+        CancellationToken ct = default)
+    {
+        if (id <= 0)
+        {
+            return Task.FromResult(AdminKanjiOperationResult<AdminKanjiDetailWithETagDto>.Fail(
+                AdminKanjiOperationError.ValidationFailed,
+                "Mã Kanji không hợp lệ.",
+                "invalid-kanji-id"));
+        }
+
+        var normalizedReason = string.IsNullOrWhiteSpace(reason) ? null : reason.Trim();
+        if (normalizedReason is { Length: > 500 })
+        {
+            return Task.FromResult(AdminKanjiOperationResult<AdminKanjiDetailWithETagDto>.Fail(
+                AdminKanjiOperationError.ValidationFailed,
+                "Lý do trả về bản nháp không được vượt quá 500 ký tự.",
+                "invalid-return-draft-reason"));
+        }
+
+        var url = string.Create(CultureInfo.InvariantCulture, $"/api/v1/admin/kanji/{id}/return-draft");
+        return SendDetailMutationAsync(
+            HttpMethod.Post,
+            url,
+            eTag: eTag,
+            requireETag: true,
+            content: JsonContent.Create(new ApiReturnDraftKanjiRequest(normalizedReason), options: JsonOptions),
+            actionDescription: "trả Kanji về bản nháp (InReview → Draft)",
+            ct);
+    }
+
+    public Task<AdminKanjiOperationResult<AdminKanjiDetailWithETagDto>> PublishKanjiAsync(
+        int id,
+        string eTag,
+        CancellationToken ct = default)
+    {
+        if (id <= 0)
+        {
+            return Task.FromResult(AdminKanjiOperationResult<AdminKanjiDetailWithETagDto>.Fail(
+                AdminKanjiOperationError.ValidationFailed,
+                "Mã Kanji không hợp lệ.",
+                "invalid-kanji-id"));
+        }
+
+        var url = string.Create(CultureInfo.InvariantCulture, $"/api/v1/admin/kanji/{id}/publish");
+        return SendDetailMutationAsync(
+            HttpMethod.Post,
+            url,
+            eTag: eTag,
+            requireETag: true,
+            content: null,
+            actionDescription: "xuất bản Kanji (InReview → Published)",
+            ct);
+    }
+
+    public Task<AdminKanjiOperationResult<AdminKanjiDetailWithETagDto>> ArchiveKanjiAsync(
+        int id,
+        string eTag,
+        CancellationToken ct = default)
+    {
+        if (id <= 0)
+        {
+            return Task.FromResult(AdminKanjiOperationResult<AdminKanjiDetailWithETagDto>.Fail(
+                AdminKanjiOperationError.ValidationFailed,
+                "Mã Kanji không hợp lệ.",
+                "invalid-kanji-id"));
+        }
+
+        var url = string.Create(CultureInfo.InvariantCulture, $"/api/v1/admin/kanji/{id}/archive");
+        return SendDetailMutationAsync(
+            HttpMethod.Post,
+            url,
+            eTag: eTag,
+            requireETag: true,
+            content: null,
+            actionDescription: "lưu trữ Kanji (Archive)",
+            ct);
+    }
+
     public async Task<AdminKanjiOperationResult<IReadOnlyList<AdminKanjiRevisionItemDto>>> ListRevisionsAsync(
         int id,
         CancellationToken ct = default)
@@ -237,13 +386,43 @@ public sealed class AdminKanjiClient(
         }
 
         var url = string.Create(CultureInfo.InvariantCulture, $"/api/v1/admin/kanji/{id}/revisions/{targetVersion}/rollback");
-        var client = httpClientFactory.CreateClient(AdminBearerTokenHandler.AuthenticatedHttpClientName);
+        return await SendDetailMutationAsync(
+            HttpMethod.Post,
+            url,
+            eTag: eTag,
+            requireETag: true,
+            content: JsonContent.Create(new ApiRollbackKanjiRevisionRequest(normalizedReason), options: JsonOptions),
+            actionDescription: "khôi phục phiên bản Kanji",
+            ct);
+    }
 
-        using var request = new HttpRequestMessage(HttpMethod.Post, url)
+    private async Task<AdminKanjiOperationResult<AdminKanjiDetailWithETagDto>> SendDetailMutationAsync(
+        HttpMethod method,
+        string url,
+        string? eTag,
+        bool requireETag,
+        HttpContent? content,
+        string actionDescription,
+        CancellationToken ct)
+    {
+        if (requireETag && string.IsNullOrWhiteSpace(eTag))
         {
-            Content = JsonContent.Create(new ApiRollbackKanjiRevisionRequest(normalizedReason), options: JsonOptions)
+            return AdminKanjiOperationResult<AdminKanjiDetailWithETagDto>.Fail(
+                AdminKanjiOperationError.PreconditionRequired,
+                $"Thiếu ETag đồng thời (If-Match). Vui lòng tải lại chi tiết Kanji trước khi {actionDescription}.",
+                "precondition-required");
+        }
+
+        var client = httpClientFactory.CreateClient(AdminBearerTokenHandler.AuthenticatedHttpClientName);
+        using var request = new HttpRequestMessage(method, url)
+        {
+            Content = content
         };
-        request.Headers.TryAddWithoutValidation("If-Match", eTag.Trim());
+
+        if (!string.IsNullOrWhiteSpace(eTag))
+        {
+            request.Headers.TryAddWithoutValidation("If-Match", eTag.Trim());
+        }
 
         HttpResponseMessage response;
         try
@@ -252,10 +431,10 @@ public sealed class AdminKanjiClient(
         }
         catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException)
         {
-            logger.LogWarning(ex, "Không thể khôi phục phiên bản Kanji tới {Url}.", url);
+            logger.LogWarning(ex, "Không thể {Action} tới {Url}.", actionDescription, url);
             return AdminKanjiOperationResult<AdminKanjiDetailWithETagDto>.Fail(
                 AdminKanjiOperationError.ApiUnavailable,
-                "Không thể kết nối tới máy chủ API để khôi phục phiên bản Kanji.",
+                $"Không thể kết nối tới máy chủ API để {actionDescription}.",
                 "api-unavailable");
         }
 
@@ -271,7 +450,7 @@ public sealed class AdminKanjiClient(
             {
                 return AdminKanjiOperationResult<AdminKanjiDetailWithETagDto>.Fail(
                     AdminKanjiOperationError.ApiUnavailable,
-                    "Phản hồi khôi phục phiên bản Kanji không hợp lệ.",
+                    $"Phản hồi {actionDescription} từ máy chủ không hợp lệ.",
                     "invalid-payload");
             }
 
@@ -315,17 +494,29 @@ public sealed class AdminKanjiClient(
                 AdminKanjiOperationError.NotFound,
                 "Không tìm thấy dữ liệu Kanji yêu cầu.",
                 errorCode ?? "kanji-not-found"),
+            (HttpStatusCode.Conflict, "kanji-duplicate") => AdminKanjiOperationResult<T>.Fail(
+                AdminKanjiOperationError.Duplicate,
+                !string.IsNullOrWhiteSpace(problem?.Detail)
+                    ? problem.Detail!
+                    : "Chữ Kanji này đã tồn tại trong hệ thống.",
+                errorCode),
             (HttpStatusCode.Conflict, "kanji-not-editable") => AdminKanjiOperationResult<T>.Fail(
                 AdminKanjiOperationError.NotEditable,
-                "Chữ Kanji đang ở trạng thái Archived nên không thể khôi phục hoặc chỉnh sửa.",
+                "Chữ Kanji đang ở trạng thái Archived nên không thể chỉnh sửa hoặc khôi phục.",
+                errorCode),
+            (HttpStatusCode.Conflict, "kanji-invalid-status-transition") => AdminKanjiOperationResult<T>.Fail(
+                AdminKanjiOperationError.InvalidStatusTransition,
+                !string.IsNullOrWhiteSpace(problem?.Detail)
+                    ? problem.Detail!
+                    : "Chuyển đổi trạng thái Kanji không hợp lệ theo luồng Draft ⇄ InReview → Published.",
                 errorCode),
             (HttpStatusCode.PreconditionFailed, _) => AdminKanjiOperationResult<T>.Fail(
                 AdminKanjiOperationError.PreconditionFailed,
-                "Chữ Kanji vừa được người khác thay đổi (ETag không khớp). Vui lòng tải lại trước khi khôi phục.",
+                "Chữ Kanji vừa được người khác thay đổi (ETag không khớp). Vui lòng tải lại trước khi thao tác.",
                 errorCode ?? "precondition-failed"),
             (HttpStatusCode.PreconditionRequired, _) => AdminKanjiOperationResult<T>.Fail(
                 AdminKanjiOperationError.PreconditionRequired,
-                "Thiếu tiêu đề If-Match (ETag đồng thời) cho thao tác khôi phục.",
+                "Thiếu tiêu đề If-Match (ETag đồng thời) cho thao tác cập nhật Kanji.",
                 errorCode ?? "precondition-required"),
             (HttpStatusCode.UnprocessableEntity, _) => AdminKanjiOperationResult<T>.Fail(
                 AdminKanjiOperationError.CorruptSnapshot,
@@ -335,13 +526,13 @@ public sealed class AdminKanjiClient(
                 AdminKanjiOperationError.IncompleteContent,
                 !string.IsNullOrWhiteSpace(problem?.Detail)
                     ? problem.Detail!
-                    : "Bản chụp thiếu học liệu media/phiên âm bắt buộc theo FR-005 nên không thể khôi phục khi đang Published.",
+                    : "Chữ Kanji thiếu học liệu media hoặc phiên âm bắt buộc theo FR-005 AC-01 nên phải giữ ở Draft/InReview.",
                 errorCode),
             (HttpStatusCode.BadRequest, _) => AdminKanjiOperationResult<T>.Fail(
                 AdminKanjiOperationError.ValidationFailed,
                 !string.IsNullOrWhiteSpace(problem?.Detail)
                     ? problem.Detail!
-                    : "Tham số lọc hoặc yêu cầu Kanji không hợp lệ.",
+                    : "Tham số hoặc dữ liệu biểu mẫu Kanji không hợp lệ.",
                 errorCode ?? "validation-error"),
             _ => AdminKanjiOperationResult<T>.Fail(
                 AdminKanjiOperationError.ApiUnavailable,
