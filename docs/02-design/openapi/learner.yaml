@@ -1,7 +1,7 @@
 openapi: 3.0.3
 info:
   title: Renmei Core Learning API Specification
-  description: Mọi điểm cuối trừ nhóm Auth công khai cần Bearer JWT. Mỗi thao tác có `x-requirements` liệt kê mã yêu cầu để lập RTM. Bản thiết kế chưa được kiểm chứng bằng code.
+  description: Mọi điểm cuối trừ nhóm Auth công khai cần Bearer JWT. Mỗi thao tác có `x-requirements` liệt kê mã yêu cầu để lập RTM. Đã đồng bộ CR-003..CR-007 và kiểm chứng tự động qua bộ kiểm thử tích hợp & Postman tại cổng R1-G3.
   version: 1.1.0
 servers:
   - url: https://api.renmei.app/api/v1

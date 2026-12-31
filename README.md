@@ -66,9 +66,9 @@ dotnet user-secrets set "Jwt:SigningKey" "<base64-key-toi-thieu-32-bytes>" --pro
 # Chạy API tại http://localhost:5000
 dotnet run --project src/Renmei.WebApi --launch-profile http
 
-# Chạy Importer kiểm chứng bộ 80 chữ Kanji N5 đã duyệt
+# Chạy Importer kiểm chứng bộ 80 chữ Kanji N5 (áp dụng cổng chặn media FR-005 AC-01)
 dotnet run --project src/Importer
 ```
 
 ## 3. Tài liệu dự án
-Xem mục lục đầy đủ SRS, SDD, ERD, OpenAPI (`learner.yaml`, `admin.yaml`), ADRs (`ADR-001`..`ADR-007`), Ma trận truy vết (`rtm.md`) và các biên bản cổng/Go-No-Go tại [`docs/README.md`](docs/README.md).
+Xem mục lục đầy đủ SRS, SDD, ERD, OpenAPI (`learner.yaml`, `admin.yaml`), ADRs (`ADR-001`..`ADR-007`), Ma trận truy vết (`rtm.md`) và các biên bản nghiệm thu cổng (`R1-G1`..`R1-G3`, `Go/No-Go`) tại [`docs/README.md`](docs/README.md).
