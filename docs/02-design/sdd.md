@@ -1,6 +1,6 @@
 ﻿# SDD: Software Design Document
 
-| Phiên bản : 1.3 | Ngày : 23-12-2026 | Trạng thái : Frozen (Updated via CR-003..CR-007) | Cổng : R1-G2 / Go-No-Go T3 | Người duyệt : Nguyễn Tấn Mạnh |
+| Phiên bản : 1.4 | Ngày : 31-12-2026 | Trạng thái : Frozen (Updated via CR-003..CR-007 & R1-G3) | Cổng : R1-G2 / R1-G3 | Người duyệt : Nguyễn Tấn Mạnh |
 
 ## 1. Sơ đồ ERD tổng thể
 
@@ -37,3 +37,15 @@
     `EF' = max(1.3, EF + (0.1 - (5 - q) * (0.08 + (5 - q) * 0.02)))`
     *(trong đó: `q = 5` tăng `+0.10`, `q = 4` giữ nguyên `0.00`, `q = 3` giảm `-0.14`)*.
   - Ghi đúng 1 bản ghi bất biến vào `ReviewLogs` (chống trùng qua `ClientEventId`).
+
+## 4. Thiết kế Cổng Quản trị Blazor `Renmei.AdminWeb` (P0 — Nghiệm thu R1-G3)
+- **Mô hình thực thi:** Blazor Web App (`.NET 10` Interactive Server) tách độc lập với `Renmei.Domain` / `Renmei.Infrastructure`, giao tiếp hoàn toàn qua REST API `/api/v1/*` của `Renmei.WebApi`.
+- **Xác thực JWT & Phân quyền RBAC hai lớp (`FR-001`, `FR-011`, `NFR-002`):**
+  - `AdminAuthService` đăng nhập qua `POST /api/v1/auth/login`, giải mã cấu trúc JWT qua `JwtTokenParser` để xác nhận tài khoản có vai trò `Editor` hoặc `Admin` (chặn tài khoản `User` thường ngay tại cổng `/login`), lưu phiên vào `ProtectedSessionStorage` và kiểm tra chống Open Redirect qua `ReturnUrlValidator`.
+  - `AdminBearerTokenHandler` tự động gắn header `Authorization: Bearer <token>` và tự động xoay vòng `RefreshToken` (`POST /api/v1/auth/refresh`) khi gặp `401 Unauthorized`.
+  - Phân quyền đồng bộ với Backend qua hai policy `EditorOrAdmin` (trang `/`, `/kanji`) và `AdminOnly` (trang `/users`) bằng `AdminAuthorizeRouteView` và `AdminRoleGuard`.
+- **Phân hệ Quản lý Nội dung Kanji (`/kanji` — `FR-010 AC-01..AC-03`, `FR-005 AC-01`):**
+  - Danh sách phân trang kết hợp lọc cấp độ JLPT `N5–N1`, lọc trạng thái `Draft`/`InReview`/`Published`/`Archived`, tìm kiếm chữ Hán/Hán Việt/nghĩa và cờ kiểm tra đủ `3/3` media `FR-005`.
+  - Biểu mẫu `AdminKanjiEditFormDraft` cho phép tạo nháp mới hoặc chỉnh sửa thông tin cơ bản, 3 URL media và các tập con động `Readings` (kiểm tra ký tự Hiragana/Katakana), `Meanings` (tự đánh `SortOrder`), `ExampleWords`, đồng thời điều khiển luồng `Draft ⇄ InReview → Published` / `Archived` và khôi phục lịch sử `KanjiRevisions` với cơ chế đồng bộ lạc quan `ETag` (`If-Match`).
+- **Phân hệ Quản lý Người dùng (`/users` — `FR-011 AC-01..AC-03`):**
+  - Liệt kê, lọc trạng thái/vai trò, khóa/mở khóa tài khoản (thu hồi toàn bộ Refresh Token active khi khóa) và chặn tự khóa/tự xóa/tự hạ quyền đối với chính tài khoản Admin đang đăng nhập.

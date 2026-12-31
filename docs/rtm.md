@@ -1,6 +1,6 @@
 ﻿# RTM: Requirements Traceability Matrix
 
-| Phiên bản : 1.2 | Ngày : 23-12-2026 | Trạng thái : Frozen (Updated via CR-003..CR-007 & Go-No-Go T3) | Cổng : R1-G2 / Go-No-Go T3 | Người duyệt : Nguyễn Tấn Mạnh |
+| Phiên bản : 1.3 | Ngày : 31-12-2026 | Trạng thái : Frozen (Updated via CR-003..CR-007 & R1-G3) | Cổng : R1-G3 | Người duyệt : Nguyễn Tấn Mạnh |
 
 ## Ma trận truy vết yêu cầu chức năng
 

@@ -2,7 +2,7 @@
 
 | Phiên bản | Ngày | Trạng thái | Cổng | Người duyệt |
 |---|---|---|---|---|
-| 1.0 | 28-11-2026 | Approved | R1-G2 / R1-G4 | Nguyễn Tấn Mạnh |
+| 1.1 | 31-12-2026 | Approved | R1-G3 / R1-G4 | Nguyễn Tấn Mạnh |
 
 ## 1. Phạm vi và Môi trường kiểm thử
 - **Phạm vi:** Toàn bộ yêu cầu chức năng và phi chức năng thuộc phạm vi Release 1 (`FR-001` đến `FR-015` và `NFR-001` đến `NFR-012`), bao gồm API Backend `.NET 10 WebApi`, Pipeline `Importer`, thuật toán lặp lại ngắt quãng SM-2 và ứng dụng di động `.NET MAUI`.
@@ -23,3 +23,18 @@
 | `TC-FR002-AC01..AC03`, `TC-FR014-AC01..AC02` | `FR-002`, `FR-014`, `NFR-005` | Bài kiểm tra trình độ đầu vào 25 câu cố định (`20–30` câu N5–N1, bảng `PlacementQuestions`, `PlacementOptions`, `PlacementAttempts`, `PlacementAttemptAnswers`), chấm điểm trả về "điểm bắt đầu gợi ý" (không phải đánh giá chính thức, không ép cứng `CurrentLevel`), người dùng tự chọn level bắt đầu `N5–N1` (`PUT /api/v1/me/level`) hoặc bỏ qua về `N5` (`POST /api/v1/placement-test/skip`) | Unit / Integration / Postman | `PlacementDomainTests`, `PlacementServiceTests`, `PlacementIntegrationTests`, `ReviewFlowPostmanIntegrationTests`, `LearningPersistenceTests`, `EndpointSecurityTests`, `tests/Postman/Renmei.ReviewFlow.postman_collection.json` |
 | `TC-FR010-AC01..AC03`, `TC-FR013-AC01..AC02`, `TC-NFR004-AC01..AC02` | `FR-010`, `FR-005`, `FR-013`, `NFR-004`, `CR-004`, `CR-005` | Quản trị Kanji trên cả Backend API lẫn Blazor AdminWeb `/kanji` (`KanjiManagement.razor`, `KanjiManagementPanel.razor`, `AdminKanjiEditFormDraft`, `AdminKanjiClient`: danh sách Kanji, lọc theo cấp độ JLPT `N5–N1`, lọc theo trạng thái biên tập, tìm kiếm chữ Hán/Hán Việt/nghĩa tiếng Việt, biểu mẫu tạo mới & chỉnh sửa Kanji gồm `Readings` Hiragana/Katakana, `Meanings` Hán Việt/nghĩa, `ExampleWords`, URL media `FR-005`, đổi trạng thái trực tiếp trên form và xem lịch sử `KanjiRevisions` & Rollback) cùng luồng `Draft ⇄ InReview -> Published -> Archived` (`AdminKanjiController`, chặn nhảy cóc `Draft -> Published`, trả duyệt `return-draft`, chỉ cho phép `Published` khi đủ hình minh họa, ảnh động/GIF nét viết, âm thanh và phiên âm Hiragana/Katakana chuẩn theo `FR-005 AC-01` — chữ thiếu media giữ `Draft`/`InReview` trên cả Admin API, Blazor AdminWeb lẫn `Importer`), `ETag`/`If-Match`, tự lưu bản chụp JSON bất biến `KanjiRevisions` (append-only) + tăng tiến `Version` mỗi lần sửa Kanji đã `Published` và khôi phục `POST /api/v1/admin/kanji/{id}/revisions/{version}/rollback` (`AC-03`), ghi vết 100% thao tác ghi Admin vào `AuditLogs` **cùng Transaction SQL Server** (rollback hai chiều không để lại bản ghi lẻ ở `Kanji`/`KanjiRevisions`/`Users`/`RefreshTokens`/`AuditLogs`) và không tồn tại bất kỳ endpoint `PUT`/`PATCH`/`DELETE`/`POST` nào trên `AuditLogs` (`NFR-004`) | Unit / Component / Architecture / Integration (InMemory & SQL Server Container) | `AuditLogTransactionSqlServerIntegrationTests`, `KanjiRevisionSqlServerIntegrationTests`, `KanjiRevisionPersistenceTests`, `EndpointSecurityTests`, `AdminKanjiClientAndStateTests`, `KanjiManagementComponentTests`, `AdminKanjiWorkflowIntegrationTests`, `AuditLogDomainTests`, `AuditLogServiceTests`, `AuthAndAuditControllerUnitTests`, `AuditLogIntegrationTests`, `AdminKanjiServiceTests`, `KanjiDomainTests`, `FluentValidatorsTests`, `KanjiValidatorTests` |
 | `TC-NFR012-AC01` | `NFR-012` | Mở màn hình "Giới thiệu và ghi công" từ menu chính trong tối đa 2 thao tác chạm và kiểm tra khớp nội dung `data/ATTRIBUTION.md` | UI / Manual | *Dự kiến trước G4* |
+
+## 3. Tổng hợp Kết quả Kiểm thử tại Cổng R1-G3 (31-12-2026)
+
+Biên bản nghiệm thu chi tiết xem tại [`docs/gates/R1-G3.md`](../gates/R1-G3.md). Lệnh kiểm chứng chuẩn CI (`dotnet test Renmei.Backend.slnx -c Release` với `TreatWarningsAsErrors=true`) đạt **`476/476 Passed`** (`0 Failed`, `0 Skipped`, `0 Warning`, `0 Error`):
+
+| Dự án kiểm thử | Số bài test đạt | Ghi chú phạm vi |
+| :--- | :---: | :--- |
+| `Renmei.Domain.Tests` | `158 / 158` | Bất biến thực thể, SM-2 (`16` nhóm ca biên), đa múi giờ & DST, hàng đợi ưu tiên, thống kê, `KanjiPublishPolicy` |
+| `Renmei.Application.Tests` | `108 / 108` | Use cases `Auth`, `Token`, `Sm2Engine`, `DailyQueue`, `Stats/Streak`, `Placement`, `AdminKanji`, `AdminUser`, `AuditLog`, Validators |
+| `Renmei.Architecture.Tests` | `90 / 90` | Clean Architecture, `.NET 10`, Endpoint Security, Docker config, Serilog redaction, HTTP & Postman E2E (`14` Auth + `21` ReviewFlow) |
+| `Renmei.AdminWeb.Tests` | `68 / 68` | Blazor AdminWeb JWT/RBAC, `/users` Lock/Unlock & self-protection, `/kanji` danh sách, form sửa Kanji, đổi trạng thái & `KanjiRevisions` |
+| `Renmei.Infrastructure.Tests` | `25 / 25` | `PBKDF2-SHA512` (`210k`), JWT generator, `AdminSeeder`, UTC materialization, append-only `ReviewLogs` & `KanjiRevisions` |
+| `Renmei.Integration.Tests` | `16 / 16` | `WebApplicationFactory<Program>` trên SQL Server thật: `Auth`, ma trận RBAC `12` controllers, `Review`, `Queue`, `KanjiRevision`, Transaction `AuditLog` |
+| `Importer.Tests` | `11 / 11` | Kiểm chứng bản quyền nguồn học liệu, đối chiếu Hán Việt và cổng chặn media `FR-005` trên `80` chữ Kanji N5 |
+| **Tổng cộng** | **`476 / 476`** | **`100% Pass` — Đủ điều kiện thông qua Cổng `R1-G3`** |
