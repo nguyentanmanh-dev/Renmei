@@ -205,4 +205,113 @@ public sealed class PlacementIntegrationTests
         var staleProblem = await staleSubmit.Content.ReadFromJsonAsync<ProblemDetails>(TestWebApiHost.JsonOptions);
         Assert.Equal("placement-attempt-not-in-progress", staleProblem!.Type);
     }
+
+    [Fact]
+    [Trait("Requirement", "FR-002")]
+    [Trait("Requirement", "NFR-005")]
+    public async Task Direct_onboarding_via_Skip_to_N5_or_I_Know_My_Level_works_immediately_after_registration_and_validates_payloads()
+    {
+        await using var host = await TestWebApiHost.StartAsync();
+        await SeedPublishedKanjiPerLevelAsync(host);
+
+        Dictionary<int, int> sampleKanjiIdByLevel;
+        using (var scope = host.Services.CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<ApplicationDbContext>();
+            sampleKanjiIdByLevel = await db.Kanji
+                .AsNoTracking()
+                .GroupBy(k => k.JlptLevel)
+                .Select(g => new { Level = g.Key, KanjiId = g.OrderBy(x => x.Id).First().Id })
+                .ToDictionaryAsync(x => x.Level, x => x.KanjiId);
+        }
+
+        // Luồng A — Học viên mới đăng ký bấm thẳng "Bỏ qua / Bắt đầu từ đầu" (không mở bài test) -> CurrentLevel = 5 (N5) + hàng đợi N5 (FR-002 AC-02)
+        using var regSkipRes = await host.Client.PostAsJsonAsync(
+            "/api/v1/auth/register",
+            new RegisterRequest("skip-direct@renmei.vn", TestPassword, "Học Viên Bỏ Qua", "Asia/Ho_Chi_Minh"));
+        Assert.Equal(HttpStatusCode.Created, regSkipRes.StatusCode);
+        var skipAuth = await host.LoginAsync("skip-direct@renmei.vn", TestPassword);
+        Assert.Null(skipAuth.User.CurrentLevel);
+
+        using var skipClient = CreateBearerClient(host, skipAuth.AccessToken);
+        using var skipRes = await skipClient.PostAsync("/api/v1/placement-test/skip", content: null);
+        Assert.Equal(HttpStatusCode.OK, skipRes.StatusCode);
+
+        var skipProfile = await skipRes.Content.ReadFromJsonAsync<UserProfileDto>(TestWebApiHost.JsonOptions);
+        Assert.NotNull(skipProfile);
+        Assert.Equal(5, skipProfile.CurrentLevel);
+
+        var skipQueue = await skipClient.GetFromJsonAsync<DailyQueueDto>("/api/v1/queue/today", TestWebApiHost.JsonOptions);
+        Assert.NotNull(skipQueue);
+        Assert.NotEmpty(skipQueue.Items);
+        Assert.All(skipQueue.Items, item => Assert.Equal(5, item.Kanji.JlptLevel));
+
+        // Mở khóa học mới chữ N5 thành công (200), nhưng chữ N4 bị khóa (403 kanji-level-locked)
+        Assert.Equal(
+            HttpStatusCode.OK,
+            (await skipClient.PostAsJsonAsync("/api/v1/learning/start", new StartLearningRequest([sampleKanjiIdByLevel[5]]))).StatusCode);
+        using var lockedN4 = await skipClient.PostAsJsonAsync("/api/v1/learning/start", new StartLearningRequest([sampleKanjiIdByLevel[4]]));
+        Assert.Equal(HttpStatusCode.Forbidden, lockedN4.StatusCode);
+        Assert.Equal(
+            "kanji-level-locked",
+            (await lockedN4.Content.ReadFromJsonAsync<ProblemDetails>(TestWebApiHost.JsonOptions))!.Type);
+
+        // Luồng B — Học viên mới đăng ký bấm thẳng "Tôi đã biết trình độ của mình" -> chọn N3 (3) (không mở bài test) -> mở khóa N5..N3, khóa N2..N1 (FR-002 AC-03)
+        using var regSelfRes = await host.Client.PostAsJsonAsync(
+            "/api/v1/auth/register",
+            new RegisterRequest("self-select@renmei.vn", TestPassword, "Học Viên Tự Chọn", "Asia/Ho_Chi_Minh"));
+        Assert.Equal(HttpStatusCode.Created, regSelfRes.StatusCode);
+        var selfAuth = await host.LoginAsync("self-select@renmei.vn", TestPassword);
+        using var selfClient = CreateBearerClient(host, selfAuth.AccessToken);
+
+        // Kiểm tra payload không hợp lệ trên PUT /api/v1/me/level: thiếu trường level ({}), body rỗng, level <= 0 hoặc > 5 -> 400 validation-error
+        using (var missingFieldRes = await selfClient.PutAsync(
+                   "/api/v1/me/level",
+                   new StringContent("{}", System.Text.Encoding.UTF8, "application/json")))
+        {
+            Assert.Equal(HttpStatusCode.BadRequest, missingFieldRes.StatusCode);
+            var prob = await missingFieldRes.Content.ReadFromJsonAsync<ProblemDetails>(TestWebApiHost.JsonOptions);
+            Assert.Equal("validation-error", prob!.Type);
+        }
+
+        using (var emptyBodyRes = await selfClient.PutAsync(
+                   "/api/v1/me/level",
+                   new StringContent("", System.Text.Encoding.UTF8, "application/json")))
+        {
+            Assert.Equal(HttpStatusCode.BadRequest, emptyBodyRes.StatusCode);
+        }
+
+        foreach (var outOfBounds in new[] { -1, 0, 6, 99 })
+        {
+            using var outOfBoundsRes = await selfClient.PutAsJsonAsync("/api/v1/me/level", new ChooseLevelRequest(outOfBounds));
+            Assert.Equal(HttpStatusCode.BadRequest, outOfBoundsRes.StatusCode);
+            var prob = await outOfBoundsRes.Content.ReadFromJsonAsync<ProblemDetails>(TestWebApiHost.JsonOptions);
+            Assert.Equal("validation-error", prob!.Type);
+        }
+
+        // Gửi trình độ hợp lệ N3 (level = 3)
+        using var chooseN3Res = await selfClient.PutAsJsonAsync("/api/v1/me/level", new ChooseLevelRequest(3));
+        Assert.Equal(HttpStatusCode.OK, chooseN3Res.StatusCode);
+        var selfProfile = await chooseN3Res.Content.ReadFromJsonAsync<UserProfileDto>(TestWebApiHost.JsonOptions);
+        Assert.Equal(3, selfProfile!.CurrentLevel);
+
+        // Danh sách Kanji N5, N4, N3 đều được mở khóa, trong khi N2 và N1 vẫn bị chặn 403 kanji-level-locked
+        foreach (var unlockedLvl in new[] { 5, 4, 3 })
+        {
+            using var startOk = await selfClient.PostAsJsonAsync(
+                "/api/v1/learning/start",
+                new StartLearningRequest([sampleKanjiIdByLevel[unlockedLvl]]));
+            Assert.Equal(HttpStatusCode.OK, startOk.StatusCode);
+        }
+
+        foreach (var lockedLvl in new[] { 2, 1 })
+        {
+            using var startLocked = await selfClient.PostAsJsonAsync(
+                "/api/v1/learning/start",
+                new StartLearningRequest([sampleKanjiIdByLevel[lockedLvl]]));
+            Assert.Equal(HttpStatusCode.Forbidden, startLocked.StatusCode);
+            var prob = await startLocked.Content.ReadFromJsonAsync<ProblemDetails>(TestWebApiHost.JsonOptions);
+            Assert.Equal("kanji-level-locked", prob!.Type);
+        }
+    }
 }

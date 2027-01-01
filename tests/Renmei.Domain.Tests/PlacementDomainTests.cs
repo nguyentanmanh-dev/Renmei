@@ -1,5 +1,6 @@
 using Renmei.Domain.Exceptions;
 using Renmei.Domain.Placement;
+using Renmei.Domain.Users;
 
 namespace Renmei.Domain.Tests;
 
@@ -228,5 +229,50 @@ public sealed class PlacementDomainTests
         var oEx = Assert.Throws<DomainException>(() =>
             PlacementPolicy.Evaluate(attemptId, bank, crossOption, StartedAtUtc));
         Assert.Equal("placement-invalid-option", oEx.Code);
+    }
+
+    [Fact]
+    [Trait("Requirement", "FR-002")]
+    [Trait("Requirement", "NFR-005")]
+    public void User_level_selection_and_kanji_unlocking_enforce_N5_default_and_progressive_N5_to_N1_bounds()
+    {
+        var user = new User("learner@renmei.vn", "hash", "Học Viên", "Asia/Ho_Chi_Minh", StartedAtUtc);
+
+        // Chưa làm hoặc chưa chọn trình độ: CurrentLevel = null, mặc định mở khóa N5 (5) và khóa N4..N1
+        Assert.Null(user.CurrentLevel);
+        Assert.Equal(User.DefaultStarterJlptLevel, user.EffectiveJlptLevel);
+        Assert.Equal(5, user.EffectiveJlptLevel);
+        Assert.True(user.IsKanjiLevelUnlocked(5));
+        Assert.False(user.IsKanjiLevelUnlocked(4));
+        Assert.False(user.IsKanjiLevelUnlocked(1));
+
+        // Luồng "Tôi đã biết trình độ" (FR-002 AC-03): chọn N3 (3) -> mở khóa N5, N4, N3 và khóa N2, N1
+        user.SetCurrentLevel(3);
+        Assert.Equal(3, user.CurrentLevel);
+        Assert.Equal(3, user.EffectiveJlptLevel);
+        Assert.True(user.IsKanjiLevelUnlocked(5));
+        Assert.True(user.IsKanjiLevelUnlocked(4));
+        Assert.True(user.IsKanjiLevelUnlocked(3));
+        Assert.False(user.IsKanjiLevelUnlocked(2));
+        Assert.False(user.IsKanjiLevelUnlocked(1));
+
+        // Chọn N1 (1) -> mở khóa toàn bộ N5..N1
+        user.SetCurrentLevel(1);
+        for (var lvl = 5; lvl >= 1; lvl--)
+        {
+            Assert.True(user.IsKanjiLevelUnlocked(lvl));
+        }
+
+        // Luồng "Bỏ qua / Bắt đầu từ đầu" (FR-002 AC-02): đặt về mặc định N5 (5) -> chỉ mở khóa N5
+        user.SetCurrentLevel(User.DefaultStarterJlptLevel);
+        Assert.Equal(5, user.CurrentLevel);
+        Assert.True(user.IsKanjiLevelUnlocked(5));
+        Assert.False(user.IsKanjiLevelUnlocked(4));
+
+        // Chặn cấp độ nằm ngoài biên 1..5
+        var lowEx = Assert.Throws<DomainException>(() => user.SetCurrentLevel(0));
+        var highEx = Assert.Throws<DomainException>(() => user.SetCurrentLevel(6));
+        Assert.Equal("user-invalid-level", lowEx.Code);
+        Assert.Equal("user-invalid-level", highEx.Code);
     }
 }

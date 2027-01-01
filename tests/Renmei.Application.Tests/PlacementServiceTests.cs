@@ -248,4 +248,115 @@ public sealed class PlacementServiceTests
         var bankNotReady = await otherPlacement.StartAttemptAsync();
         Assert.Equal(PlacementError.QuestionBankNotReady, bankNotReady.Error);
     }
+
+    [Fact]
+    [Trait("Requirement", "FR-002")]
+    [Trait("Requirement", "NFR-005")]
+    public async Task SkipPlacement_and_ChooseLevel_work_without_question_bank_and_preserve_reviewed_cards_while_replacing_untouched_cards()
+    {
+        var (db, learner, placement, queue) = await CreateFixtureAsync();
+        await using var _ = db;
+
+        var clock = new FixedTimeProvider(FixedUtc);
+        var currentUser = new TestCurrentUser(learner.Id);
+        var sm2 = new Sm2EngineService(db, currentUser, NullLogger<Sm2EngineService>.Instance, clock);
+
+        // 1. Tắt toàn bộ ngân hàng câu hỏi Placement -> StartAttempt bị chặn 409,
+        // nhưng "Tôi đã biết trình độ" và "Bỏ qua (N5)" vẫn hoạt động hoàn toàn tự do không rào cản (NFR-005.1)
+        foreach (var q in await db.PlacementQuestions.ToListAsync())
+        {
+            q.SetActive(false);
+        }
+        await db.SaveChangesAsync();
+
+        var blockedAttempt = await placement.StartAttemptAsync();
+        Assert.Equal(PlacementError.QuestionBankNotReady, blockedAttempt.Error);
+
+        // 2. Học viên chọn "Tôi đã biết trình độ" -> N3 (3) ngay lập tức mà không cần làm test (FR-002 AC-03)
+        var chooseN3 = await placement.ChooseLevelAsync(new ChooseLevelRequest(3));
+        Assert.True(chooseN3.IsSuccess);
+        Assert.Equal(3, chooseN3.Value!.CurrentLevel);
+
+        var queueAfterN3 = await queue.GetTodayQueueAsync();
+        Assert.True(queueAfterN3.IsSuccess);
+        Assert.Contains(queueAfterN3.Value!.Items, i => i.Kanji.JlptLevel == 3);
+        Assert.All(queueAfterN3.Value.Items, i => Assert.True(i.Kanji.JlptLevel >= 3));
+
+        // 3. Học viên ôn tập thật 1 chữ N3 (ghi vào ReviewLogs), các thẻ N3/N4 còn lại chưa chạm tới (untouched)
+        var reviewedN3KanjiId = queueAfterN3.Value.Items.First(i => i.Kanji.JlptLevel == 3).KanjiId;
+        var reviewRes = await sm2.SubmitReviewAsync(
+            new ReviewRequest(Guid.NewGuid(), reviewedN3KanjiId, ReviewQuality.ButtonGood, TimeTakenMs: 900));
+        Assert.True(reviewRes.IsSuccess);
+
+        // 4. Học viên bấm "Bỏ qua / Bắt đầu từ đầu" -> đặt về N5 (5), xóa sạch các thẻ N3/N4 chưa học để thay bằng thẻ mới N5,
+        // NHƯNG bảo toàn tuyệt đối chữ N3 đã có lịch sử ôn tập thật trong UserKanjiProgress & ReviewLogs (FR-002 AC-02)
+        var skipToN5 = await placement.SkipPlacementAsync();
+        Assert.True(skipToN5.IsSuccess);
+        Assert.Equal(5, skipToN5.Value!.CurrentLevel);
+
+        var preservedProgress = await db.UserKanjiProgress
+            .AsNoTracking()
+            .SingleOrDefaultAsync(p => p.UserId == learner.Id && p.KanjiId == reviewedN3KanjiId);
+        Assert.NotNull(preservedProgress);
+        Assert.Equal(1, preservedProgress.Repetitions);
+        Assert.Equal(1, await db.ReviewLogs.CountAsync(r => r.UserId == learner.Id && r.KanjiId == reviewedN3KanjiId));
+
+        var remainingProgressLevels = await db.UserKanjiProgress
+            .AsNoTracking()
+            .Where(p => p.UserId == learner.Id && p.KanjiId != reviewedN3KanjiId)
+            .Join(db.Kanji.AsNoTracking(), p => p.KanjiId, k => k.Id, (_, k) => k.JlptLevel)
+            .ToListAsync();
+        Assert.NotEmpty(remainingProgressLevels);
+        Assert.All(remainingProgressLevels, lvl => Assert.Equal(5, lvl));
+
+        // 5. Khi tài khoản bị khóa (Locked), cả SkipPlacementAsync lẫn ChooseLevelAsync đều từ chối Unauthorized
+        learner.UpdateStatusByAdmin(UserStatus.Locked, Guid.NewGuid());
+        await db.SaveChangesAsync();
+
+        var lockedSkip = await placement.SkipPlacementAsync();
+        var lockedChoose = await placement.ChooseLevelAsync(new ChooseLevelRequest(4));
+        Assert.Equal(PlacementError.Unauthorized, lockedSkip.Error);
+        Assert.Equal(PlacementError.Unauthorized, lockedChoose.Error);
+    }
+
+    [Fact]
+    [Trait("Requirement", "FR-002")]
+    public async Task ReSelecting_same_level_replaces_untouched_fallback_cards_when_new_target_level_Kanji_become_available()
+    {
+        var (db, learner, placement, queue) = await CreateFixtureAsync(seedSampleKanjiAcrossAllLevels: false);
+        await using var _ = db;
+
+        // Ban đầu chỉ có 3 chữ N5 Published, chưa có chữ N3 nào Published
+        foreach (var ch in new[] { "日", "月", "火" })
+        {
+            var k5 = new Kanji(ch, 5, 1, null, FixedUtc);
+            typeof(Kanji).GetProperty(nameof(Kanji.Status))!.SetValue(k5, KanjiStatus.Published);
+            db.Kanji.Add(k5);
+        }
+        await db.SaveChangesAsync();
+
+        learner.SetDailyNewCardGoal(3);
+        await db.SaveChangesAsync();
+
+        // Học viên chọn N3 (3): do chưa có chữ N3 nên hàng đợi tạm thời nạp 3 chữ N5 dự phòng
+        var firstChoose = await placement.ChooseLevelAsync(new ChooseLevelRequest(3));
+        Assert.True(firstChoose.IsSuccess);
+        var fallbackQueue = await queue.GetTodayQueueAsync();
+        Assert.Equal([5, 5, 5], fallbackQueue.Value!.Items.Select(i => i.Kanji.JlptLevel));
+
+        // Admin vừa xuất bản 3 chữ N3 mới -> học viên xác nhận lại "Tôi đã biết trình độ: N3" (PUT /api/v1/me/level { level: 3 })
+        foreach (var ch in new[] { "影", "響", "確" })
+        {
+            var k3 = new Kanji(ch, 3, 1, null, FixedUtc);
+            typeof(Kanji).GetProperty(nameof(Kanji.Status))!.SetValue(k3, KanjiStatus.Published);
+            db.Kanji.Add(k3);
+        }
+        await db.SaveChangesAsync();
+
+        var reChooseN3 = await placement.ChooseLevelAsync(new ChooseLevelRequest(3));
+        Assert.True(reChooseN3.IsSuccess);
+
+        var refreshedQueue = await queue.GetTodayQueueAsync();
+        Assert.Equal([3, 3, 3], refreshedQueue.Value!.Items.Select(i => i.Kanji.JlptLevel));
+    }
 }

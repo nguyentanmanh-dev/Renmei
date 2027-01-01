@@ -241,7 +241,6 @@ public sealed class PlacementService(
                 return null;
             }
 
-            var previousLevel = user.CurrentLevel;
             user.SetCurrentLevel(chosenLevel);
 
             var openAttempts = await db.PlacementAttempts
@@ -253,36 +252,45 @@ public sealed class PlacementService(
                 openAttempt.Abandon(nowUtc);
             }
 
-            if (previousLevel != chosenLevel)
-            {
-                var reviewedKanjiIds = await db.ReviewLogs
-                    .AsNoTracking()
-                    .Where(r => r.UserId == userId)
-                    .Select(r => r.KanjiId)
-                    .Distinct()
-                    .ToListAsync(token);
+            var candidateUntouched = await db.UserKanjiProgress
+                .Where(p => p.UserId == userId
+                            && p.State == KanjiProgressState.Learning
+                            && p.LastReviewedAt == null
+                            && p.Repetitions == 0
+                            && p.LapseCount == 0)
+                .ToListAsync(token);
 
-                var nonTargetLevelKanjiIds = await db.Kanji
+            if (candidateUntouched.Count > 0)
+            {
+                var candidateKanjiIds = candidateUntouched
+                    .Select(p => p.KanjiId)
+                    .Distinct()
+                    .ToList();
+
+                var nonTargetKanjiIds = await db.Kanji
                     .AsNoTracking()
-                    .Where(k => k.JlptLevel != chosenLevel)
+                    .Where(k => candidateKanjiIds.Contains(k.Id) && k.JlptLevel != chosenLevel)
                     .Select(k => k.Id)
                     .ToListAsync(token);
 
-                if (nonTargetLevelKanjiIds.Count > 0)
+                if (nonTargetKanjiIds.Count > 0)
                 {
-                    var untouchedProgress = await db.UserKanjiProgress
-                        .Where(p => p.UserId == userId
-                                    && p.State == KanjiProgressState.Learning
-                                    && p.LastReviewedAt == null
-                                    && p.Repetitions == 0
-                                    && p.LapseCount == 0
-                                    && nonTargetLevelKanjiIds.Contains(p.KanjiId)
-                                    && !reviewedKanjiIds.Contains(p.KanjiId))
-                        .ToListAsync(token);
+                    var reviewedKanjiIdSet = (await db.ReviewLogs
+                            .AsNoTracking()
+                            .Where(r => r.UserId == userId && nonTargetKanjiIds.Contains(r.KanjiId))
+                            .Select(r => r.KanjiId)
+                            .Distinct()
+                            .ToListAsync(token))
+                        .ToHashSet();
 
-                    if (untouchedProgress.Count > 0)
+                    var nonTargetSet = nonTargetKanjiIds.ToHashSet();
+                    var removableUntouched = candidateUntouched
+                        .Where(p => nonTargetSet.Contains(p.KanjiId) && !reviewedKanjiIdSet.Contains(p.KanjiId))
+                        .ToList();
+
+                    if (removableUntouched.Count > 0)
                     {
-                        db.UserKanjiProgress.RemoveRange(untouchedProgress);
+                        db.UserKanjiProgress.RemoveRange(removableUntouched);
                     }
                 }
             }
@@ -308,7 +316,18 @@ public sealed class PlacementService(
         }
 
         // Khởi tạo / cập nhật ngay hàng đợi học hằng ngày tương ứng cấp độ đã chọn (FR-002 AC-02 & AC-03)
-        _ = await dailyQueueService.GetTodayQueueAsync(ct);
+        var queueInitResult = await dailyQueueService.GetTodayQueueAsync(ct);
+        if (!queueInitResult.IsSuccess)
+        {
+            return queueInitResult.Error switch
+            {
+                LearningError.Unauthorized => new(default, PlacementError.Unauthorized, queueInitResult.Detail),
+                _ => new(
+                    default,
+                    PlacementError.InvalidInput,
+                    queueInitResult.Detail ?? "Failed to initialize daily study queue for selected JLPT level.")
+            };
+        }
 
         logger.LogInformation(
             "User {UserId} set starting JLPT level to N{ChosenLevel} (skip={IsSkip}).",
