@@ -503,14 +503,18 @@ public sealed class DailyQueueService(
         var maxByAdjustedGoal = Math.Max(0, adjustedNewGoal - firstReviewedTodayCount);
 
         var orderedTodayUntouched = untouchedCards
-            .Where(p => p.DueDate == todayStudyDate && kanjiLevels.ContainsKey(p.KanjiId))
+            .Where(p => p.DueDate == todayStudyDate
+                        && kanjiLevels.TryGetValue(p.KanjiId, out var level)
+                        && level >= effectiveLevel)
             .OrderBy(p => kanjiLevels[p.KanjiId] == effectiveLevel ? 0 : 1)
             .ThenByDescending(p => kanjiLevels[p.KanjiId])
             .ThenBy(p => p.KanjiId)
             .ToList();
 
         var orderedCarryOverUntouched = untouchedCards
-            .Where(p => p.DueDate < todayStudyDate && kanjiLevels.ContainsKey(p.KanjiId))
+            .Where(p => p.DueDate < todayStudyDate
+                        && kanjiLevels.TryGetValue(p.KanjiId, out var level)
+                        && level >= effectiveLevel)
             .OrderBy(p => kanjiLevels[p.KanjiId] == effectiveLevel ? 0 : 1)
             .ThenByDescending(p => kanjiLevels[p.KanjiId])
             .ThenBy(p => p.KanjiId)
