@@ -555,4 +555,101 @@ public sealed class KanjiManagementComponentTests
         Assert.Contains("data-testid=\"kanji-archived-readonly-notice\"", archHtml, StringComparison.Ordinal);
         Assert.DoesNotContain("data-testid=\"btn-save-kanji\"", archHtml, StringComparison.Ordinal);
     }
+
+    [Fact]
+    [Trait("Requirement", "FR-010")]
+    [Trait("Requirement", "FR-005")]
+    public async Task KanjiManagementPanel_renders_story_counter_unicode_chip_and_live_image_video_gif_and_audio_previews_in_edit_form()
+    {
+        var nowUtc = new DateTime(2027, 1, 2, 9, 0, 0, DateTimeKind.Utc);
+        var gakuDetail = new AdminKanjiDetailDto(
+            Id: 210,
+            Character: "学",
+            JlptLevel: 5,
+            Status: "Draft",
+            Version: 1,
+            StrokeCount: 8,
+            Radical: "子",
+            MnemonicVi: "Đứa trẻ dưới mái trường chăm chỉ học chữ Hán",
+            MnemonicImageUrl: "/media/n5/image/5b66.webp",
+            StrokeOrderAnimationUrl: "/media/n5/stroke/5b66.mp4",
+            AudioUrl: "/media/n5/audio/5b66-1.mp3",
+            SourceId: 1,
+            CreatedBy: null,
+            CreatedAt: nowUtc,
+            UpdatedAt: nowUtc,
+            PublishedAt: null,
+            Readings: [new AdminKanjiReadingDto("On", "ガク", "gaku"), new AdminKanjiReadingDto("Kun", "まな.ぶ", "manabu")],
+            Meanings: [new AdminKanjiMeaningDto("vi", "HanViet", "HỌC"), new AdminKanjiMeaningDto("vi", "Meaning", "Học tập")],
+            ExampleWords: [new AdminKanjiExampleWordDto("学生", "がくせい", "Học sinh", "私は学生です。")]);
+
+        var client = new StubKanjiClient(
+            q => AdminKanjiOperationResult<AdminPagedKanjiDto>.Success(
+                new AdminPagedKanjiDto([gakuDetail.ToSummaryItem()], q.Page, q.PageSize, 1, 1)),
+            detailHandler: _ => AdminKanjiOperationResult<AdminKanjiDetailWithETagDto>.Success(
+                new AdminKanjiDetailWithETagDto(gakuDetail, "\"ETAG-GAKU-1\"")));
+
+        var state = new AdminKanjiManagementState(client);
+        await state.InitializeAsync();
+        await state.OpenEditFormAsync(210);
+
+        // 1. Khi đủ Câu chuyện + Hình (.webp) + Video nét viết (.mp4) + Âm thanh (.mp3)
+        var fullMediaHtml = await RenderAsync<KanjiManagementPanel>(
+            CreateSession("Editor"),
+            client,
+            state,
+            new Dictionary<string, object?>
+            {
+                [nameof(KanjiManagementPanel.StateOverride)] = state,
+                [nameof(KanjiManagementPanel.AutoInitialize)] = false
+            });
+
+        Assert.Contains("data-testid=\"kanji-unicode-chip\"", fullMediaHtml, StringComparison.Ordinal);
+        Assert.Contains("U+5B66", fullMediaHtml, StringComparison.Ordinal);
+        Assert.Contains("data-testid=\"editor-story-media-section\"", fullMediaHtml, StringComparison.Ordinal);
+        Assert.Contains("data-testid=\"editor-media-progress-badge\"", fullMediaHtml, StringComparison.Ordinal);
+        Assert.Contains("3/3 Media", fullMediaHtml, StringComparison.Ordinal);
+        Assert.Contains("data-testid=\"btn-autofill-adr006-media\"", fullMediaHtml, StringComparison.Ordinal);
+
+        // Trường Câu chuyện gợi nhớ + bộ đếm ký tự
+        Assert.Contains("data-testid=\"field-kanji-story\"", fullMediaHtml, StringComparison.Ordinal);
+        Assert.Contains("data-testid=\"kanji-mnemonic-counter\"", fullMediaHtml, StringComparison.Ordinal);
+        Assert.Contains("✓ Đã có câu chuyện", fullMediaHtml, StringComparison.Ordinal);
+        Assert.Contains("Đứa trẻ dưới mái trường chăm chỉ học chữ Hán", fullMediaHtml, StringComparison.Ordinal);
+
+        // Xem trước Hình minh họa (.webp), Video nét viết (.mp4 + số nét) và Âm thanh (.mp3 + từ ghép phát âm chính)
+        Assert.Contains("data-testid=\"card-media-image\"", fullMediaHtml, StringComparison.Ordinal);
+        Assert.Contains("data-testid=\"preview-kanji-image\"", fullMediaHtml, StringComparison.Ordinal);
+        Assert.Contains("/media/n5/image/5b66.webp", fullMediaHtml, StringComparison.Ordinal);
+
+        Assert.Contains("data-testid=\"card-media-stroke\"", fullMediaHtml, StringComparison.Ordinal);
+        Assert.Contains("data-testid=\"stroke-count-badge\"", fullMediaHtml, StringComparison.Ordinal);
+        Assert.Contains("8 nét", fullMediaHtml, StringComparison.Ordinal);
+        Assert.Contains("data-testid=\"preview-stroke-video\"", fullMediaHtml, StringComparison.Ordinal);
+
+        Assert.Contains("data-testid=\"card-media-audio\"", fullMediaHtml, StringComparison.Ordinal);
+        Assert.Contains("data-testid=\"preview-audio-player\"", fullMediaHtml, StringComparison.Ordinal);
+        Assert.Contains("data-testid=\"audio-primary-example-hint\"", fullMediaHtml, StringComparison.Ordinal);
+        Assert.Contains("学生 (がくせい) — Học sinh", fullMediaHtml, StringComparison.Ordinal);
+
+        // 2. Khi đổi nét viết sang ảnh động .gif và nhập số nét / URL âm thanh không hợp lệ -> render preview <img> cho GIF, chặn render <audio> không an toàn và hiện lỗi trực tiếp
+        state.EditDraft!.StrokeOrderAnimationUrl = "/media/n5/stroke/5b66.gif";
+        state.EditDraft.StrokeCount = 70;
+        state.EditDraft.AudioUrl = "http://insecure.example/5b66.mp3";
+
+        var gifAndValidationHtml = await RenderAsync<KanjiManagementPanel>(
+            CreateSession("Editor"),
+            client,
+            state,
+            new Dictionary<string, object?>
+            {
+                [nameof(KanjiManagementPanel.StateOverride)] = state,
+                [nameof(KanjiManagementPanel.AutoInitialize)] = false
+            });
+
+        Assert.Contains("data-testid=\"preview-stroke-image\"", gifAndValidationHtml, StringComparison.Ordinal);
+        Assert.Contains("data-testid=\"error-kanji-strokes\"", gifAndValidationHtml, StringComparison.Ordinal);
+        Assert.Contains("data-testid=\"error-kanji-audio-url\"", gifAndValidationHtml, StringComparison.Ordinal);
+        Assert.DoesNotContain("data-testid=\"preview-audio-player\"", gifAndValidationHtml, StringComparison.Ordinal);
+    }
 }

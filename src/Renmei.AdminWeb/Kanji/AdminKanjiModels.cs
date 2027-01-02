@@ -85,9 +85,20 @@ public static class AdminMeaningLanguages
         };
 }
 
+public enum AdminKanjiStrokeMediaKind
+{
+    None,
+    Video,
+    AnimatedImage,
+    ExternalLink
+}
+
 public static class AdminKanjiContentRules
 {
     public const int MaxCollectionItems = 50;
+    public const int MaxMnemonicLength = 500;
+    public const int MaxMediaUrlLength = 500;
+    public const int MaxStrokeCount = 64;
 
     public static bool IsSingleNonWhitespaceRune(string? raw)
     {
@@ -102,6 +113,59 @@ public static class AdminKanjiContentRules
                && normalized.EnumerateRunes().Count() == 1;
     }
 
+    public static bool TryGetUnicodeHex(string? rawCharacter, out string unicodeHex)
+    {
+        if (!IsSingleNonWhitespaceRune(rawCharacter))
+        {
+            unicodeHex = string.Empty;
+            return false;
+        }
+
+        var normalized = rawCharacter!.Trim().Normalize(NormalizationForm.FormC);
+        var enumerator = normalized.EnumerateRunes();
+        if (!enumerator.MoveNext())
+        {
+            unicodeHex = string.Empty;
+            return false;
+        }
+
+        unicodeHex = enumerator.Current.Value.ToString("x4", CultureInfo.InvariantCulture);
+        return true;
+    }
+
+    public static string? BuildAdr006ImageUrl(string? rawCharacter, int jlptLevel)
+        => TryGetUnicodeHex(rawCharacter, out var hex) && AdminJlptLevels.IsValid(jlptLevel)
+            ? string.Create(CultureInfo.InvariantCulture, $"/media/n{jlptLevel}/image/{hex}.webp")
+            : null;
+
+    public static string? BuildAdr006StrokeAnimationUrl(
+        string? rawCharacter,
+        int jlptLevel,
+        string extension = "mp4")
+    {
+        if (!TryGetUnicodeHex(rawCharacter, out var hex) || !AdminJlptLevels.IsValid(jlptLevel))
+        {
+            return null;
+        }
+
+        var ext = NormalizeMediaExtension(extension, fallback: "mp4");
+        return string.Create(CultureInfo.InvariantCulture, $"/media/n{jlptLevel}/stroke/{hex}.{ext}");
+    }
+
+    public static string? BuildAdr006AudioUrl(
+        string? rawCharacter,
+        int jlptLevel,
+        string extension = "mp3")
+    {
+        if (!TryGetUnicodeHex(rawCharacter, out var hex) || !AdminJlptLevels.IsValid(jlptLevel))
+        {
+            return null;
+        }
+
+        var ext = NormalizeMediaExtension(extension, fallback: "mp3");
+        return string.Create(CultureInfo.InvariantCulture, $"/media/n{jlptLevel}/audio/{hex}-1.{ext}");
+    }
+
     public static bool IsSafeMediaUrl(string? url)
     {
         if (string.IsNullOrWhiteSpace(url))
@@ -110,7 +174,7 @@ public static class AdminKanjiContentRules
         }
 
         var trimmed = url.Trim();
-        if (trimmed.Length > 500)
+        if (trimmed.Length > MaxMediaUrlLength)
         {
             return false;
         }
@@ -126,6 +190,75 @@ public static class AdminKanjiContentRules
 
     public static bool IsNonEmptySafeMediaUrl(string? url)
         => !string.IsNullOrWhiteSpace(url) && IsSafeMediaUrl(url);
+
+    public static string? ResolveSafePreviewUrl(string? url, string? apiBaseUrl = null)
+    {
+        if (!IsNonEmptySafeMediaUrl(url))
+        {
+            return null;
+        }
+
+        var trimmed = url!.Trim();
+        if (trimmed.StartsWith('/'))
+        {
+            if (!string.IsNullOrWhiteSpace(apiBaseUrl)
+                && Uri.TryCreate(apiBaseUrl.Trim(), UriKind.Absolute, out var baseUri)
+                && (string.Equals(baseUri.Scheme, Uri.UriSchemeHttp, StringComparison.OrdinalIgnoreCase)
+                    || string.Equals(baseUri.Scheme, Uri.UriSchemeHttps, StringComparison.OrdinalIgnoreCase)))
+            {
+                return $"{apiBaseUrl.Trim().TrimEnd('/')}{trimmed}";
+            }
+
+            return trimmed;
+        }
+
+        return trimmed;
+    }
+
+    public static AdminKanjiStrokeMediaKind ClassifyStrokeMediaKind(string? url)
+    {
+        if (!IsNonEmptySafeMediaUrl(url))
+        {
+            return AdminKanjiStrokeMediaKind.None;
+        }
+
+        var pathPart = StripQueryAndFragment(url!.Trim());
+        if (pathPart.EndsWith(".mp4", StringComparison.OrdinalIgnoreCase)
+            || pathPart.EndsWith(".webm", StringComparison.OrdinalIgnoreCase))
+        {
+            return AdminKanjiStrokeMediaKind.Video;
+        }
+
+        if (pathPart.EndsWith(".gif", StringComparison.OrdinalIgnoreCase)
+            || pathPart.EndsWith(".webp", StringComparison.OrdinalIgnoreCase)
+            || pathPart.EndsWith(".svg", StringComparison.OrdinalIgnoreCase)
+            || pathPart.EndsWith(".apng", StringComparison.OrdinalIgnoreCase)
+            || pathPart.EndsWith(".png", StringComparison.OrdinalIgnoreCase))
+        {
+            return AdminKanjiStrokeMediaKind.AnimatedImage;
+        }
+
+        return AdminKanjiStrokeMediaKind.ExternalLink;
+    }
+
+    private static string StripQueryAndFragment(string raw)
+    {
+        var cut = raw.IndexOfAny(['?', '#']);
+        return cut >= 0 ? raw[..cut] : raw;
+    }
+
+    private static string NormalizeMediaExtension(string? rawExtension, string fallback)
+    {
+        if (string.IsNullOrWhiteSpace(rawExtension))
+        {
+            return fallback;
+        }
+
+        var cleaned = rawExtension.Trim().TrimStart('.').ToLowerInvariant();
+        return cleaned.Length > 0 && cleaned.All(char.IsLetterOrDigit)
+            ? cleaned
+            : fallback;
+    }
 
     public static bool IsValidKanaReading(string? reading)
     {
@@ -693,6 +826,57 @@ public sealed class AdminKanjiEditFormDraft
     public bool HasValidAudio
         => AdminKanjiContentRules.IsNonEmptySafeMediaUrl(AudioUrl);
 
+    public int CompletedMediaCount
+        => (HasValidImage ? 1 : 0) + (HasValidStrokeAnimation ? 1 : 0) + (HasValidAudio ? 1 : 0);
+
+    public int MnemonicCharacterCount
+        => string.IsNullOrWhiteSpace(MnemonicVi) ? 0 : MnemonicVi.Trim().Length;
+
+    public bool HasMnemonicStory
+        => !string.IsNullOrWhiteSpace(MnemonicVi)
+           && MnemonicVi.Trim().Length <= AdminKanjiContentRules.MaxMnemonicLength;
+
+    public bool HasValidStrokeCount
+        => StrokeCount is > 0 and <= AdminKanjiContentRules.MaxStrokeCount;
+
+    public string? UnicodeHex
+        => AdminKanjiContentRules.TryGetUnicodeHex(Character, out var hex) ? hex : null;
+
+    public string? UnicodeCodePointLabel
+        => UnicodeHex is { } hex
+            ? string.Create(CultureInfo.InvariantCulture, $"U+{hex.ToUpperInvariant()}")
+            : null;
+
+    public bool CanSuggestAdr006MediaPaths
+        => UnicodeHex is not null && AdminJlptLevels.IsValid(JlptLevel);
+
+    public AdminKanjiStrokeMediaKind StrokeMediaKind
+        => AdminKanjiContentRules.ClassifyStrokeMediaKind(StrokeOrderAnimationUrl);
+
+    public string? PrimaryExampleSummary
+    {
+        get
+        {
+            var primary = ExampleWords.FirstOrDefault(e => !string.IsNullOrWhiteSpace(e.Word));
+            if (primary is null)
+            {
+                return null;
+            }
+
+            var word = primary.Word.Trim();
+            var reading = string.IsNullOrWhiteSpace(primary.Reading) ? null : primary.Reading.Trim();
+            var meaning = string.IsNullOrWhiteSpace(primary.MeaningVi) ? null : primary.MeaningVi.Trim();
+
+            return (reading, meaning) switch
+            {
+                (not null, not null) => $"{word} ({reading}) — {meaning}",
+                (not null, null) => $"{word} ({reading})",
+                (null, not null) => $"{word} — {meaning}",
+                _ => word
+            };
+        }
+    }
+
     public bool IsReadyForReview
         => HasValidReadings && HasValidMeanings;
 
@@ -854,6 +1038,78 @@ public sealed class AdminKanjiEditFormDraft
         }
     }
 
+    public void ApplySuggestedImageUrl()
+    {
+        if (AdminKanjiContentRules.BuildAdr006ImageUrl(Character, JlptLevel) is { } suggested)
+        {
+            MnemonicImageUrl = suggested;
+        }
+    }
+
+    public void ApplySuggestedStrokeAnimationUrl(string extension = "mp4")
+    {
+        if (AdminKanjiContentRules.BuildAdr006StrokeAnimationUrl(Character, JlptLevel, extension) is { } suggested)
+        {
+            StrokeOrderAnimationUrl = suggested;
+        }
+    }
+
+    public void ApplySuggestedAudioUrl(string extension = "mp3")
+    {
+        if (AdminKanjiContentRules.BuildAdr006AudioUrl(Character, JlptLevel, extension) is { } suggested)
+        {
+            AudioUrl = suggested;
+        }
+    }
+
+    public void AutofillMissingAdr006MediaUrls()
+    {
+        if (!CanSuggestAdr006MediaPaths)
+        {
+            return;
+        }
+
+        if (string.IsNullOrWhiteSpace(MnemonicImageUrl))
+        {
+            ApplySuggestedImageUrl();
+        }
+
+        if (string.IsNullOrWhiteSpace(StrokeOrderAnimationUrl))
+        {
+            ApplySuggestedStrokeAnimationUrl("mp4");
+        }
+
+        if (string.IsNullOrWhiteSpace(AudioUrl))
+        {
+            ApplySuggestedAudioUrl("mp3");
+        }
+    }
+
+    public string? GetStrokeCountValidationError()
+        => StrokeCount is <= 0 or > AdminKanjiContentRules.MaxStrokeCount
+            ? $"Số nét viết phải nằm trong khoảng từ 1 đến {AdminKanjiContentRules.MaxStrokeCount}."
+            : null;
+
+    public string? GetMnemonicValidationError()
+        => !string.IsNullOrWhiteSpace(MnemonicVi) && MnemonicVi.Trim().Length > AdminKanjiContentRules.MaxMnemonicLength
+            ? $"Câu chuyện gợi nhớ không được vượt quá {AdminKanjiContentRules.MaxMnemonicLength} ký tự."
+            : null;
+
+    public string? GetImageUrlValidationError()
+        => !string.IsNullOrWhiteSpace(MnemonicImageUrl) && !AdminKanjiContentRules.IsSafeMediaUrl(MnemonicImageUrl)
+            ? "Đường dẫn hình minh họa phải bắt đầu bằng /... hoặc https:// (tối đa 500 ký tự)."
+            : null;
+
+    public string? GetStrokeAnimationUrlValidationError()
+        => !string.IsNullOrWhiteSpace(StrokeOrderAnimationUrl) && !AdminKanjiContentRules.IsSafeMediaUrl(StrokeOrderAnimationUrl)
+            ? "Đường dẫn nét viết phải bắt đầu bằng /... hoặc https:// (tối đa 500 ký tự)."
+            : null;
+
+    public string? GetAudioUrlValidationError()
+        => !string.IsNullOrWhiteSpace(AudioUrl) && !AdminKanjiContentRules.IsSafeMediaUrl(AudioUrl)
+            ? "Đường dẫn âm thanh phải bắt đầu bằng /... hoặc https:// (tối đa 500 ký tự)."
+            : null;
+
     public IReadOnlyList<string> GetMissingReviewItemsVi()
     {
         var missing = new List<string>(2);
@@ -934,10 +1190,10 @@ public sealed class AdminKanjiEditFormDraft
             return false;
         }
 
-        if (StrokeCount is <= 0)
+        if (StrokeCount is <= 0 or > AdminKanjiContentRules.MaxStrokeCount)
         {
             errorCode = "invalid-stroke-count";
-            errorMessage = "Số nét viết (StrokeCount) phải lớn hơn 0.";
+            errorMessage = $"Số nét viết (StrokeCount) phải nằm trong khoảng từ 1 đến {AdminKanjiContentRules.MaxStrokeCount}.";
             return false;
         }
 
