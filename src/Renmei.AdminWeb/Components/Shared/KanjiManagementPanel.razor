@@ -2,6 +2,8 @@
 @using Microsoft.AspNetCore.Components
 @using Microsoft.AspNetCore.WebUtilities
 @using Microsoft.Extensions.DependencyInjection
+@using Microsoft.Extensions.Options
+@using Renmei.AdminWeb.Configuration
 @inject IServiceProvider Services
 
 @if (_state is null)
@@ -454,9 +456,23 @@ else
             }
 
             <div class="editor-section-card" data-testid="editor-core-section">
-                <h3 class="editor-section-title">1. Thông tin cơ bản &amp; Học liệu đa phương tiện (FR-005)</h3>
+                <div class="editor-section-header" style="margin-bottom: 0.75rem;">
+                    <div>
+                        <h3 class="editor-section-title" style="margin-bottom: 0.15rem;">
+                            1. Định danh chữ Kanji, Bộ thủ &amp; Số nét cơ bản
+                        </h3>
+                        <span class="cell-secondary">Thông tin mặt chữ Unicode, cấp độ JLPT (N5–N1), tổng số nét viết và bộ thủ gốc.</span>
+                    </div>
+                    @if (draft.UnicodeCodePointLabel is { } unicodeLabel)
+                    {
+                        <span class="role-badge role-badge-admin" data-testid="kanji-unicode-chip">
+                            Mã Unicode: @unicodeLabel
+                        </span>
+                    }
+                </div>
+
                 <div class="editor-grid-4">
-                    <div class="form-group">
+                    <div class="form-group" style="margin-bottom: 0;">
                         <label class="form-label" for="kanji-edit-char">Chữ Kanji (1 ký tự) *</label>
                         <input id="kanji-edit-char"
                                type="text"
@@ -470,7 +486,7 @@ else
                                @bind:event="oninput" />
                     </div>
 
-                    <div class="form-group">
+                    <div class="form-group" style="margin-bottom: 0;">
                         <label class="form-label" for="kanji-edit-level">Cấp độ JLPT *</label>
                         <select id="kanji-edit-level"
                                 class="form-control"
@@ -485,20 +501,24 @@ else
                         </select>
                     </div>
 
-                    <div class="form-group">
+                    <div class="form-group" style="margin-bottom: 0;">
                         <label class="form-label" for="kanji-edit-strokes">Số nét viết (StrokeCount)</label>
                         <input id="kanji-edit-strokes"
                                type="number"
                                min="1"
-                               max="64"
+                               max="@AdminKanjiContentRules.MaxStrokeCount"
                                class="form-control"
                                placeholder="vd: 4"
                                disabled="@(!draft.IsEditable || IsEditorBusy)"
                                data-testid="input-kanji-strokes"
                                @bind="draft.StrokeCount" />
+                        @if (draft.GetStrokeCountValidationError() is { } strokeErr)
+                        {
+                            <div class="validation-message" data-testid="error-kanji-strokes">@strokeErr</div>
+                        }
                     </div>
 
-                    <div class="form-group">
+                    <div class="form-group" style="margin-bottom: 0;">
                         <label class="form-label" for="kanji-edit-radical">Bộ thủ (Radical)</label>
                         <input id="kanji-edit-radical"
                                type="text"
@@ -511,59 +531,310 @@ else
                                @bind:event="oninput" />
                     </div>
                 </div>
+            </div>
 
-                <div class="form-group">
-                    <label class="form-label" for="kanji-edit-mnemonic">Câu chuyện gợi nhớ tiếng Việt (MnemonicVi — tối đa 500 ký tự)</label>
+            <div class="editor-section-card" data-testid="editor-story-media-section">
+                <div class="editor-section-header">
+                    <div>
+                        <h3 class="editor-section-title" style="margin-bottom: 0.15rem;">
+                            2. Câu chuyện gợi nhớ, Hình minh họa, Nét viết &amp; Âm thanh (FR-010 AC-01 &amp; FR-005)
+                            <span class="@GetMediaChipClass(draft.CompletedMediaCount == 3)" data-testid="editor-media-progress-badge">
+                                @draft.CompletedMediaCount/3 Media
+                            </span>
+                        </h3>
+                        <span class="cell-secondary">
+                            Biên soạn câu chuyện liên tưởng tiếng Việt và cấu hình 3 học liệu đa phương tiện theo quy ước mã Unicode Hex (<code>ADR-006</code>).
+                        </span>
+                    </div>
+                    @if (draft.IsEditable)
+                    {
+                        <button type="button"
+                                class="btn btn-outline btn-sm"
+                                disabled="@(!draft.CanSuggestAdr006MediaPaths || IsEditorBusy)"
+                                title="Tự động điền đường dẫn /media/n{level}/... theo mã Unicode Hex cho các ô media còn trống"
+                                data-testid="btn-autofill-adr006-media"
+                                @onclick="@(() => draft.AutofillMissingAdr006MediaUrls())">
+                            Điền nhanh đường dẫn chuẩn ADR-006
+                        </button>
+                    }
+                </div>
+
+                <div class="story-editor-box" data-testid="field-kanji-story">
+                    <div class="story-editor-header">
+                        <label class="form-label" for="kanji-edit-mnemonic" style="margin-bottom: 0;">
+                            Câu chuyện gợi nhớ tiếng Việt (<code>MnemonicVi</code>)
+                        </label>
+                        <div class="badge-group">
+                            <span class="@GetMediaChipClass(draft.HasMnemonicStory)" data-testid="chip-story-status">
+                                @(draft.HasMnemonicStory ? "✓ Đã có câu chuyện" : "Chưa nhập câu chuyện")
+                            </span>
+                            <span class="char-counter-chip @(draft.MnemonicCharacterCount > AdminKanjiContentRules.MaxMnemonicLength ? "char-counter-over" : string.Empty)"
+                                  data-testid="kanji-mnemonic-counter">
+                                @draft.MnemonicCharacterCount/@AdminKanjiContentRules.MaxMnemonicLength ký tự
+                            </span>
+                        </div>
+                    </div>
+
                     <textarea id="kanji-edit-mnemonic"
-                              rows="2"
-                              maxlength="500"
+                              rows="3"
+                              maxlength="@AdminKanjiContentRules.MaxMnemonicLength"
                               class="form-control"
-                              placeholder="Nhập câu chuyện liên tưởng giúp người học ghi nhớ mặt chữ và ý nghĩa..."
+                              placeholder="Nhập câu chuyện liên tưởng kết nối bộ thủ, hình dáng nét viết và âm Hán Việt giúp học viên ghi nhớ sâu..."
                               disabled="@(!draft.IsEditable || IsEditorBusy)"
                               data-testid="textarea-kanji-mnemonic"
                               @bind="draft.MnemonicVi"
                               @bind:event="oninput"></textarea>
+
+                    @if (draft.GetMnemonicValidationError() is { } mnemonicErr)
+                    {
+                        <div class="validation-message" data-testid="error-kanji-mnemonic">@mnemonicErr</div>
+                    }
                 </div>
 
-                <div class="editor-grid-3">
-                    <div class="form-group" style="margin-bottom: 0;">
-                        <label class="form-label" for="kanji-edit-image-url">Hình minh họa (MnemonicImageUrl)</label>
-                        <input id="kanji-edit-image-url"
-                               type="text"
-                               maxlength="500"
-                               class="form-control"
-                               placeholder="/media/kanji/nichi.webp hoặc https://..."
-                               disabled="@(!draft.IsEditable || IsEditorBusy)"
-                               data-testid="input-kanji-image-url"
-                               @bind="draft.MnemonicImageUrl"
-                               @bind:event="oninput" />
-                    </div>
+                <div class="editor-media-studio-grid">
+                    <article class="media-studio-card" data-testid="card-media-image">
+                        <div class="media-studio-card-header">
+                            <div>
+                                <div class="media-card-title">Hình minh họa gợi nhớ</div>
+                                <div class="cell-secondary">Định dạng chuẩn <code>.webp</code> / <code>.png</code> / <code>.svg</code></div>
+                            </div>
+                            <span class="@GetMediaChipClass(draft.HasValidImage)" data-testid="chip-image-status">
+                                @(draft.HasValidImage ? "✓ Đã gắn hình" : "✗ Thiếu hình")
+                            </span>
+                        </div>
 
-                    <div class="form-group" style="margin-bottom: 0;">
-                        <label class="form-label" for="kanji-edit-anim-url">GIF nét viết (StrokeOrderAnimationUrl)</label>
-                        <input id="kanji-edit-anim-url"
-                               type="text"
-                               maxlength="500"
-                               class="form-control"
-                               placeholder="/media/kanji/nichi-stroke.gif hoặc https://..."
-                               disabled="@(!draft.IsEditable || IsEditorBusy)"
-                               data-testid="input-kanji-animation-url"
-                               @bind="draft.StrokeOrderAnimationUrl"
-                               @bind:event="oninput" />
-                    </div>
+                        <div>
+                            <label class="form-label-xs" for="kanji-edit-image-url">Đường dẫn Hình minh họa (<code>MnemonicImageUrl</code>)</label>
+                            <input id="kanji-edit-image-url"
+                                   type="text"
+                                   maxlength="@AdminKanjiContentRules.MaxMediaUrlLength"
+                                   class="form-control"
+                                   placeholder="/media/n5/image/65e5.webp hoặc https://..."
+                                   disabled="@(!draft.IsEditable || IsEditorBusy)"
+                                   data-testid="input-kanji-image-url"
+                                   @bind="draft.MnemonicImageUrl"
+                                   @bind:event="oninput" />
+                            @if (draft.GetImageUrlValidationError() is { } imageErr)
+                            {
+                                <div class="validation-message" data-testid="error-kanji-image-url">@imageErr</div>
+                            }
+                        </div>
 
-                    <div class="form-group" style="margin-bottom: 0;">
-                        <label class="form-label" for="kanji-edit-audio-url">Âm thanh phát âm (AudioUrl)</label>
-                        <input id="kanji-edit-audio-url"
-                               type="text"
-                               maxlength="500"
-                               class="form-control"
-                               placeholder="/media/kanji/nichi.mp3 hoặc https://..."
-                               disabled="@(!draft.IsEditable || IsEditorBusy)"
-                               data-testid="input-kanji-audio-url"
-                               @bind="draft.AudioUrl"
-                               @bind:event="oninput" />
-                    </div>
+                        @if (draft.IsEditable)
+                        {
+                            <div class="media-quick-actions">
+                                <button type="button"
+                                        class="btn btn-outline btn-sm"
+                                        disabled="@(!draft.CanSuggestAdr006MediaPaths || IsEditorBusy)"
+                                        data-testid="btn-suggest-image-url"
+                                        @onclick="@(() => draft.ApplySuggestedImageUrl())">
+                                    Gợi ý .webp
+                                </button>
+                                @if (!string.IsNullOrWhiteSpace(draft.MnemonicImageUrl))
+                                {
+                                    <button type="button"
+                                            class="btn btn-outline-danger btn-sm"
+                                            disabled="@IsEditorBusy"
+                                            data-testid="btn-clear-image-url"
+                                            @onclick="@(() => draft.MnemonicImageUrl = null)">
+                                        Xóa
+                                    </button>
+                                }
+                            </div>
+                        }
+
+                        <div class="media-preview-box" data-testid="preview-kanji-image">
+                            @if (ResolvePreviewUrl(draft.MnemonicImageUrl) is { } imagePreviewUrl)
+                            {
+                                <img class="media-preview-img"
+                                     src="@imagePreviewUrl"
+                                     alt="@($"Hình minh họa gợi nhớ chữ {draft.Character}")"
+                                     loading="lazy" />
+                                <code class="media-preview-path">@draft.MnemonicImageUrl!.Trim()</code>
+                            }
+                            else
+                            {
+                                <span class="cell-secondary">Chưa có hình minh họa hợp lệ để xem trước.</span>
+                            }
+                        </div>
+                    </article>
+
+                    <article class="media-studio-card" data-testid="card-media-stroke">
+                        <div class="media-studio-card-header">
+                            <div>
+                                <div class="media-card-title">Thứ tự nét viết (Stroke Order)</div>
+                                <div class="cell-secondary">
+                                    Video <code>.mp4</code> / ảnh động <code>.gif</code> / <code>.svg</code>
+                                    ·
+                                    <strong data-testid="stroke-count-badge">
+                                        @(draft.HasValidStrokeCount ? $"{draft.StrokeCount} nét" : "Chưa rõ số nét")
+                                    </strong>
+                                </div>
+                            </div>
+                            <span class="@GetMediaChipClass(draft.HasValidStrokeAnimation)" data-testid="chip-stroke-status">
+                                @(draft.HasValidStrokeAnimation ? "✓ Đã gắn nét viết" : "✗ Thiếu nét viết")
+                            </span>
+                        </div>
+
+                        <div>
+                            <label class="form-label-xs" for="kanji-edit-anim-url">Đường dẫn Ảnh động / Video nét viết (<code>StrokeOrderAnimationUrl</code>)</label>
+                            <input id="kanji-edit-anim-url"
+                                   type="text"
+                                   maxlength="@AdminKanjiContentRules.MaxMediaUrlLength"
+                                   class="form-control"
+                                   placeholder="/media/n5/stroke/65e5.mp4 hoặc .gif / https://..."
+                                   disabled="@(!draft.IsEditable || IsEditorBusy)"
+                                   data-testid="input-kanji-animation-url"
+                                   @bind="draft.StrokeOrderAnimationUrl"
+                                   @bind:event="oninput" />
+                            @if (draft.GetStrokeAnimationUrlValidationError() is { } strokeAnimErr)
+                            {
+                                <div class="validation-message" data-testid="error-kanji-animation-url">@strokeAnimErr</div>
+                            }
+                        </div>
+
+                        @if (draft.IsEditable)
+                        {
+                            <div class="media-quick-actions">
+                                <button type="button"
+                                        class="btn btn-outline btn-sm"
+                                        disabled="@(!draft.CanSuggestAdr006MediaPaths || IsEditorBusy)"
+                                        data-testid="btn-suggest-animation-mp4"
+                                        @onclick="@(() => draft.ApplySuggestedStrokeAnimationUrl("mp4"))">
+                                    Gợi ý .mp4
+                                </button>
+                                <button type="button"
+                                        class="btn btn-outline btn-sm"
+                                        disabled="@(!draft.CanSuggestAdr006MediaPaths || IsEditorBusy)"
+                                        data-testid="btn-suggest-animation-gif"
+                                        @onclick="@(() => draft.ApplySuggestedStrokeAnimationUrl("gif"))">
+                                    Gợi ý .gif
+                                </button>
+                                @if (!string.IsNullOrWhiteSpace(draft.StrokeOrderAnimationUrl))
+                                {
+                                    <button type="button"
+                                            class="btn btn-outline-danger btn-sm"
+                                            disabled="@IsEditorBusy"
+                                            data-testid="btn-clear-animation-url"
+                                            @onclick="@(() => draft.StrokeOrderAnimationUrl = null)">
+                                        Xóa
+                                    </button>
+                                }
+                            </div>
+                        }
+
+                        <div class="media-preview-box" data-testid="preview-kanji-animation">
+                            @if (ResolvePreviewUrl(draft.StrokeOrderAnimationUrl) is { } strokePreviewUrl)
+                            {
+                                @if (draft.StrokeMediaKind == AdminKanjiStrokeMediaKind.Video)
+                                {
+                                    <video class="media-preview-video"
+                                           src="@strokePreviewUrl"
+                                           autoplay
+                                           loop
+                                           muted
+                                           playsinline
+                                           controls
+                                           data-testid="preview-stroke-video"></video>
+                                }
+                                else if (draft.StrokeMediaKind == AdminKanjiStrokeMediaKind.AnimatedImage)
+                                {
+                                    <img class="media-preview-img"
+                                         src="@strokePreviewUrl"
+                                         alt="@($"Ảnh động thứ tự nét viết chữ {draft.Character}")"
+                                         loading="lazy"
+                                         data-testid="preview-stroke-image" />
+                                }
+                                <code class="media-preview-path">@draft.StrokeOrderAnimationUrl!.Trim()</code>
+                            }
+                            else
+                            {
+                                <span class="cell-secondary">Chưa có tệp nét viết (.mp4 / .gif) hợp lệ để xem trước.</span>
+                            }
+                        </div>
+                    </article>
+
+                    <article class="media-studio-card" data-testid="card-media-audio">
+                        <div class="media-studio-card-header">
+                            <div>
+                                <div class="media-card-title">Âm thanh phát âm chuẩn</div>
+                                <div class="cell-secondary">Thu âm từ ghép chính <code>.mp3</code> / <code>.opus</code> (<code>ADR-006</code>)</div>
+                            </div>
+                            <span class="@GetMediaChipClass(draft.HasValidAudio)" data-testid="chip-audio-status">
+                                @(draft.HasValidAudio ? "✓ Đã gắn âm thanh" : "✗ Thiếu âm thanh")
+                            </span>
+                        </div>
+
+                        <div>
+                            <label class="form-label-xs" for="kanji-edit-audio-url">Đường dẫn Tệp âm thanh (<code>AudioUrl</code>)</label>
+                            <input id="kanji-edit-audio-url"
+                                   type="text"
+                                   maxlength="@AdminKanjiContentRules.MaxMediaUrlLength"
+                                   class="form-control"
+                                   placeholder="/media/n5/audio/65e5-1.mp3 hoặc https://..."
+                                   disabled="@(!draft.IsEditable || IsEditorBusy)"
+                                   data-testid="input-kanji-audio-url"
+                                   @bind="draft.AudioUrl"
+                                   @bind:event="oninput" />
+                            @if (draft.GetAudioUrlValidationError() is { } audioErr)
+                            {
+                                <div class="validation-message" data-testid="error-kanji-audio-url">@audioErr</div>
+                            }
+                        </div>
+
+                        @if (draft.IsEditable)
+                        {
+                            <div class="media-quick-actions">
+                                <button type="button"
+                                        class="btn btn-outline btn-sm"
+                                        disabled="@(!draft.CanSuggestAdr006MediaPaths || IsEditorBusy)"
+                                        data-testid="btn-suggest-audio-url"
+                                        @onclick="@(() => draft.ApplySuggestedAudioUrl("mp3"))">
+                                    Gợi ý .mp3
+                                </button>
+                                <button type="button"
+                                        class="btn btn-outline btn-sm"
+                                        disabled="@(!draft.CanSuggestAdr006MediaPaths || IsEditorBusy)"
+                                        data-testid="btn-suggest-audio-opus"
+                                        @onclick="@(() => draft.ApplySuggestedAudioUrl("opus"))">
+                                    Gợi ý .opus
+                                </button>
+                                @if (!string.IsNullOrWhiteSpace(draft.AudioUrl))
+                                {
+                                    <button type="button"
+                                            class="btn btn-outline-danger btn-sm"
+                                            disabled="@IsEditorBusy"
+                                            data-testid="btn-clear-audio-url"
+                                            @onclick="@(() => draft.AudioUrl = null)">
+                                        Xóa
+                                    </button>
+                                }
+                            </div>
+                        }
+
+                        <div class="media-preview-box" data-testid="preview-kanji-audio">
+                            @if (ResolvePreviewUrl(draft.AudioUrl) is { } audioPreviewUrl)
+                            {
+                                <audio class="media-preview-audio"
+                                       controls
+                                       preload="none"
+                                       src="@audioPreviewUrl"
+                                       data-testid="preview-audio-player"></audio>
+                                <code class="media-preview-path">@draft.AudioUrl!.Trim()</code>
+                            }
+                            else
+                            {
+                                <span class="cell-secondary">Chưa có tệp âm thanh hợp lệ để nghe thử.</span>
+                            }
+
+                            @if (draft.PrimaryExampleSummary is { } primaryEx)
+                            {
+                                <div class="audio-example-hint" data-testid="audio-primary-example-hint">
+                                    Từ ghép phát âm chính: <strong>@primaryEx</strong>
+                                </div>
+                            }
+                        </div>
+                    </article>
                 </div>
             </div>
 
@@ -571,7 +842,7 @@ else
                 <div class="editor-section-header">
                     <div>
                         <h3 class="editor-section-title" style="margin-bottom: 0.15rem;">
-                            2. Cách đọc (Readings — Onyomi / Kunyomi) <span class="role-badge role-badge-user">@draft.Readings.Count</span>
+                            3. Cách đọc (Readings — Onyomi / Kunyomi) <span class="role-badge role-badge-user">@draft.Readings.Count</span>
                         </h3>
                         <span class="cell-secondary">Phiên âm bắt buộc sử dụng ký tự Hiragana hoặc Katakana chuẩn Nhật Bản.</span>
                     </div>
@@ -660,7 +931,7 @@ else
                 <div class="editor-section-header">
                     <div>
                         <h3 class="editor-section-title" style="margin-bottom: 0.15rem;">
-                            3. Âm Hán Việt &amp; Nghĩa giải thích (Meanings) <span class="role-badge role-badge-user">@draft.Meanings.Count</span>
+                            4. Âm Hán Việt &amp; Nghĩa giải thích (Meanings) <span class="role-badge role-badge-user">@draft.Meanings.Count</span>
                         </h3>
                         <span class="cell-secondary">Phân tách rõ âm Hán Việt (<code>HanViet</code>) và nghĩa giải thích tiếng Việt / tiếng Anh (<code>Meaning</code>).</span>
                     </div>
@@ -748,7 +1019,7 @@ else
                 <div class="editor-section-header">
                     <div>
                         <h3 class="editor-section-title" style="margin-bottom: 0.15rem;">
-                            4. Từ vựng &amp; Câu ví dụ (ExampleWords) <span class="role-badge role-badge-user">@draft.ExampleWords.Count</span>
+                            5. Từ vựng &amp; Câu ví dụ (ExampleWords) <span class="role-badge role-badge-user">@draft.ExampleWords.Count</span>
                         </h3>
                         <span class="cell-secondary">Từ ghép chứa chữ Kanji kèm cách đọc, nghĩa tiếng Việt và câu ví dụ ngữ cảnh.</span>
                     </div>
@@ -1385,4 +1656,10 @@ else
 
     private static string GetMediaChipClass(bool present)
         => present ? "media-chip media-chip-ok" : "media-chip media-chip-missing";
+
+    private string? ResolvePreviewUrl(string? rawUrl)
+    {
+        var apiBaseUrl = Services.GetService<IOptions<AdminApiOptions>>()?.Value.BaseUrl;
+        return AdminKanjiContentRules.ResolveSafePreviewUrl(rawUrl, apiBaseUrl);
+    }
 }

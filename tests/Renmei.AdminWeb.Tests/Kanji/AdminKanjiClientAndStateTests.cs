@@ -853,4 +853,71 @@ public sealed class AdminKanjiClientAndStateTests
         Assert.Contains("KanjiRevisions", state.SuccessMessage, StringComparison.Ordinal);
         Assert.Contains("v2", state.SuccessMessage, StringComparison.Ordinal);
     }
+
+    [Fact]
+    [Trait("Requirement", "FR-010")]
+    [Trait("Requirement", "FR-005")]
+    public void AdminKanjiEditFormDraft_supports_story_stroke_count_and_ADR006_unicode_media_suggestions_and_preview_classification()
+    {
+        var draft = AdminKanjiEditFormDraft.CreateNewDraft();
+        draft.Character = "学";
+        draft.JlptLevel = 5;
+        draft.StrokeCount = 8;
+        draft.Radical = "子";
+        draft.MnemonicVi = "Đứa trẻ đội mái nhà chăm chỉ học tập";
+        draft.AddExampleWord("学生", "がくせい", "Học sinh", "私は学生です。");
+
+        Assert.Equal("5b66", draft.UnicodeHex);
+        Assert.Equal("U+5B66", draft.UnicodeCodePointLabel);
+        Assert.True(draft.CanSuggestAdr006MediaPaths);
+        Assert.True(draft.HasMnemonicStory);
+        Assert.Equal(36, draft.MnemonicCharacterCount);
+        Assert.True(draft.HasValidStrokeCount);
+        Assert.Equal(0, draft.CompletedMediaCount);
+        Assert.Equal("学生 (がくせい) — Học sinh", draft.PrimaryExampleSummary);
+
+        // 1. Tự động điền đường dẫn chuẩn ADR-006 cho các ô trống (không ghi đè ô đã tùy chỉnh sẵn)
+        draft.MnemonicImageUrl = "https://cdn.renmei.app/custom/gaku.webp";
+        draft.AutofillMissingAdr006MediaUrls();
+        Assert.Equal("https://cdn.renmei.app/custom/gaku.webp", draft.MnemonicImageUrl);
+        Assert.Equal("/media/n5/stroke/5b66.mp4", draft.StrokeOrderAnimationUrl);
+        Assert.Equal("/media/n5/audio/5b66-1.mp3", draft.AudioUrl);
+        Assert.Equal(3, draft.CompletedMediaCount);
+        Assert.Equal(AdminKanjiStrokeMediaKind.Video, draft.StrokeMediaKind);
+
+        // 2. Gợi ý từng trường sang định dạng thay thế (.webp, .gif, .opus)
+        draft.ApplySuggestedImageUrl();
+        draft.ApplySuggestedStrokeAnimationUrl("gif");
+        draft.ApplySuggestedAudioUrl("opus");
+        Assert.Equal("/media/n5/image/5b66.webp", draft.MnemonicImageUrl);
+        Assert.Equal("/media/n5/stroke/5b66.gif", draft.StrokeOrderAnimationUrl);
+        Assert.Equal("/media/n5/audio/5b66-1.opus", draft.AudioUrl);
+        Assert.Equal(AdminKanjiStrokeMediaKind.AnimatedImage, draft.StrokeMediaKind);
+
+        // 3. Phân giải URL xem trước an toàn (chống http://, javascript:, //)
+        Assert.Equal(
+            "http://localhost:5000/media/n5/image/5b66.webp",
+            AdminKanjiContentRules.ResolveSafePreviewUrl(draft.MnemonicImageUrl, "http://localhost:5000/"));
+        Assert.Equal(
+            "https://cdn.renmei.app/audio/5b66.mp3",
+            AdminKanjiContentRules.ResolveSafePreviewUrl("https://cdn.renmei.app/audio/5b66.mp3", "http://localhost:5000"));
+        Assert.Null(AdminKanjiContentRules.ResolveSafePreviewUrl("http://insecure.example/a.mp3", "http://localhost:5000"));
+        Assert.Null(AdminKanjiContentRules.ResolveSafePreviewUrl("javascript:alert(1)", "http://localhost:5000"));
+        Assert.Null(AdminKanjiContentRules.ResolveSafePreviewUrl("//evil.example/a.webp", "http://localhost:5000"));
+
+        // 4. Thông báo lỗi trực tiếp trên từng trường Câu chuyện, Số nét, Hình, Nét viết, Âm thanh
+        draft.StrokeCount = 65;
+        draft.MnemonicVi = new string('あ', 501);
+        draft.MnemonicImageUrl = "http://bad/img.webp";
+        draft.StrokeOrderAnimationUrl = "//bad/anim.gif";
+        draft.AudioUrl = "javascript:bad()";
+
+        Assert.NotNull(draft.GetStrokeCountValidationError());
+        Assert.NotNull(draft.GetMnemonicValidationError());
+        Assert.NotNull(draft.GetImageUrlValidationError());
+        Assert.NotNull(draft.GetStrokeAnimationUrlValidationError());
+        Assert.NotNull(draft.GetAudioUrlValidationError());
+        Assert.False(draft.TryValidateForSave(out var errCode, out _));
+        Assert.Equal("invalid-stroke-count", errCode);
+    }
 }

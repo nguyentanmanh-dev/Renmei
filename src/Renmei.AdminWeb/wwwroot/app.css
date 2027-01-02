@@ -1024,3 +1024,116 @@ html, body {
         grid-template-columns: 1fr;
     }
 }
+
+.story-editor-box {
+    background-color: #f8fafc;
+    border: 1px solid var(--border-color);
+    border-radius: 10px;
+    padding: 0.9rem 1rem;
+    margin-bottom: 1rem;
+}
+
+.story-editor-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.75rem;
+    flex-wrap: wrap;
+    margin-bottom: 0.55rem;
+}
+
+.char-counter-chip {
+    display: inline-flex;
+    align-items: center;
+    padding: 0.18rem 0.55rem;
+    border-radius: 999px;
+    background-color: #e2e8f0;
+    color: #334155;
+    font-size: 0.75rem;
+    font-weight: 700;
+}
+
+.char-counter-over {
+    background-color: #fee2e2;
+    color: #991b1b;
+}
+
+.editor-media-studio-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(265px, 1fr));
+    gap: 0.9rem;
+}
+
+.media-studio-card {
+    display: flex;
+    flex-direction: column;
+    gap: 0.65rem;
+    padding: 0.95rem 1rem;
+    border-radius: 10px;
+    background-color: #f8fafc;
+    border: 1px solid var(--border-color);
+}
+
+.media-studio-card-header {
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 0.5rem;
+}
+
+.media-card-title {
+    font-size: 0.92rem;
+    font-weight: 700;
+    color: var(--text-primary);
+    margin-bottom: 0.15rem;
+}
+
+.media-quick-actions {
+    display: flex;
+    align-items: center;
+    gap: 0.4rem;
+    flex-wrap: wrap;
+}
+
+.media-preview-box {
+    margin-top: auto;
+    min-height: 98px;
+    padding: 0.7rem 0.8rem;
+    border-radius: 8px;
+    background-color: var(--bg-surface);
+    border: 1px dashed #cbd5e1;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 0.45rem;
+    text-align: center;
+}
+
+.media-preview-img,
+.media-preview-video {
+    max-width: 140px;
+    max-height: 120px;
+    border-radius: 8px;
+    border: 1px solid var(--border-color);
+    background-color: #ffffff;
+    object-fit: contain;
+}
+
+.media-preview-audio {
+    width: 100%;
+    max-width: 260px;
+    height: 36px;
+}
+
+.media-preview-path {
+    font-size: 0.73rem;
+    color: var(--text-secondary);
+    word-break: break-all;
+}
+
+.audio-example-hint {
+    font-size: 0.78rem;
+    color: var(--text-secondary);
+    padding-top: 0.2rem;
+}
